@@ -6119,9 +6119,63 @@ err|    |     ^^^^^^^^^^^^^^
 err|   = note: a returned view must view what the view parameter `s` views; return a value instead (a copy, an owner, or an index)
 err| 5 errors found
 
+== build tests/fail/getter_fn_pointers.kl
+status 1
+err| tests/fail/getter_fn_pointers.kl:12:8: error: `Calls` has a field `f` that can be called, so it can't have a method of that name
+err| 12 |     fn f(self) -> i64 {
+err|    |        ^
+err| tests/fail/getter_fn_pointers.kl:5:5: note: `f` is declared here, of type fn() -> i64
+err| 5 |     f: fn() -> i64,
+err|   |     ^
+err|   = note: `value.f(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| tests/fail/getter_fn_pointers.kl:15:8: error: `Calls` has a field `b` that points to a function, so it can't have a method of that name
+err| 15 |     fn b(self) -> i64 {
+err|    |        ^
+err| tests/fail/getter_fn_pointers.kl:6:5: note: `b` is declared here, of type box fn() -> i64
+err| 6 |     b: box fn() -> i64,
+err|   |     ^
+err|   = note: a method may have a private field's name only if the field is no function, closure or pointer to one
+err|   = help: rename the method
+err| tests/fail/getter_fn_pointers.kl:18:8: error: `Calls` has a field `r` that points to a function, so it can't have a method of that name
+err| 18 |     fn r(self) -> i64 {
+err|    |        ^
+err| tests/fail/getter_fn_pointers.kl:7:5: note: `r` is declared here, of type *raw fn() -> i64
+err| 7 |     r: *raw fn() -> i64,
+err|   |     ^
+err|   = note: a method may have a private field's name only if the field is no function, closure or pointer to one
+err|   = help: rename the method
+err| tests/fail/getter_fn_pointers.kl:21:8: error: `Calls` has a field `d` that can be called, so it can't have a method of that name
+err| 21 |     fn d(self) -> i64 {
+err|    |        ^
+err| tests/fail/getter_fn_pointers.kl:8:5: note: `d` is declared here, of type box dyn Fn() -> i64
+err| 8 |     d: box dyn Fn() -> i64,
+err|   |     ^
+err|   = note: `value.d(...)` must mean one thing: a call of the field or of the method
+err|   = help: rename the method
+err| 4 errors found
+
 == build tests/fail/getters/main.kl
 status 1
-err# 21871 bytes sha256 e424dbed60ededb2
+err# 21913 bytes sha256 e6875bf9ad961fbc
+
+== build tests/fail/getters_generic/main.kl
+status 1
+err| tests/fail/getters_generic/main.kl:8:13: error: the field `side` of `shape.Shape` is private to module `shape`
+err| 8 |     print(s.side, s.sides, "\n");
+err|   |             ^^^^
+err| tests/fail/getters_generic/shape.kl:3:5: note: `side` is declared here, without `pub`
+err| 3 |     side: T,
+err|   |     ^^^^
+err|   = help: the type's function `shape.Shape.side` has that name: call it `shape.Shape.side(...)`
+err| tests/fail/getters_generic/main.kl:8:21: error: the field `sides` of `shape.Shape` is private to module `shape`
+err| 8 |     print(s.side, s.sides, "\n");
+err|   |                     ^^^^^
+err| tests/fail/getters_generic/shape.kl:4:5: note: `sides` is declared here, without `pub`
+err| 4 |     sides: i64,
+err|   |     ^^^^^
+err|   = help: the type's function `shape.Shape.sides` has that name: call it `shape.Shape.<TYPE>.sides(...)`
+err| 2 errors found
 
 == build tests/fail/global_errors.kl
 status 1
@@ -7821,6 +7875,33 @@ err|    |                      ^^^^^^^^^
 err|   = note: a view of a view struct carries the loans of what the struct holds; klc couldn't find them for this view, so it refuses the use rather than guess
 err| 3 errors found
 
+== build tests/fail/hidden_controls.kl
+status 1
+err| tests/fail/hidden_controls.kl:6:18: error: mismatched types: expected i64, found str
+err| 6 |     let a: i64 = "\u{202e}abc\u{202c}"; // \u{2066}x\u{9b}2J
+err|   |                  ^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/hidden_controls.kl:7:5: error: unexpected character `\u{200f}`
+err| 7 |     \u{200f}
+err|   |     ^^^^^^^^
+err| tests/fail/hidden_controls.kl:12:12: error: `push` adds one byte to a String, and this is a str
+err| 12 |     o.push("\u{202e}\u{9b}2J");
+err|    |            ^^^^^^^^^^^^^^^^^^
+err|   = help: `append(&o, "\u{202e}\u{9b}2J")` adds text
+err| tests/fail/hidden_controls.kl:13:13: error: character literal must be one byte (ASCII)
+err| 13 |     let c = '\u{202e}';
+err|    |             ^^^^^^^^^
+err|   = help: text holds it as its UTF-8 bytes: `"\u{202e}"`, or `append(&s, "\u{202e}")` to add it to a String
+err| 4 errors found
+
+== build tests/fail/hidden_controls_devices.kl
+status 1
+err| tests/fail/hidden_controls_devices.kl:9:5: error: `Port.tx` can be written only when `!status.busy`, and klc can't tell that this has been checked here
+err| 9 |     Port.tx = "\u{202e}\u{9b}2J".len as u8;
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Port.tx = "\u{202e}\u{9b}2J".len as u8`
+err| 1 error found
+
 == build tests/fail/hide_cycle.kl
 status 1
 err| tests/fail/hide_cycle.kl:19:18: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
@@ -8476,14 +8557,14 @@ err| 1 error found
 
 == build tests/fail/kf17_tryinto_generic_after_where.kl
 status 1
-err| tests/fail/kf17_tryinto_generic_after_where.kl:12:58: error: the method `try_into` needs `Self.B: TryInto<Result<Self.A, i64>>`
+err| tests/fail/kf17_tryinto_generic_after_where.kl:12:58: error: the method `try_into` needs `Self.B: TryInto<Self.A>`
 err| 12 |     fn other(self, b: Self.B) -> Result<Self.A, i64> { b.try_into() }
 err|    |                                                          ^^^^^^^^
 err| tests/fail/kf17_tryinto_generic_after_where.kl:8:7: note: `Self.B` is declared here, with no bounds
 err| 8 | trait K {
 err|   |       ^
 err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
-err|   = help: add `where Self.B: TryInto<Result<Self.A, i64>>`
+err|   = help: add `where Self.B: TryInto<Self.A>`
 err| 1 error found
 
 == build tests/fail/kf18_enum_payload_struct_view_instance.kl
@@ -9223,23 +9304,23 @@ status 1
 err| tests/fail/lifetimes_not_yet.kl:6:12: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 err| 6 |     fn get<'a>(self, x: str<'a>) -> str<'a>;
 err|   |            ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_not_yet.kl:6:29: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 6 |     fn get<'a>(self, x: str<'a>) -> str<'a>;
 err|   |                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_not_yet.kl:6:41: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 6 |     fn get<'a>(self, x: str<'a>) -> str<'a>;
 err|   |                                         ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_not_yet.kl:9:17: error: `'static` in a top-level variable's type: Kl doesn't take a lifetime there yet
 err| 9 | var G: [dyn]str<'static> = [];
 err|   |                 ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_not_yet.kl:13:23: error: `'static` in a field: Kl doesn't take a lifetime there yet
 err| 13 | struct S<'a> { s: str<'static> }
 err|    |                       ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 5 errors found
 
 == build tests/fail/lifetimes_projection_name_it_j8.kl
@@ -9275,7 +9356,7 @@ status 1
 err| tests/fail/lifetimes_static_bound_s15.kl:5:10: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 5 | fn f<'a: 'static>(x: str<'a>) -> str<'static> {
 err|   |          ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| 1 error found
 
@@ -9284,17 +9365,17 @@ status 1
 err| tests/fail/lifetimes_static_bound_t08.kl:6:10: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 6 | fn f<'a: 'static>(x: *'a const i64) -> *'static const i64 {
 err|   |          ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| tests/fail/lifetimes_static_bound_t08.kl:10:10: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 10 | fn g<'b: 'static, 'a: 'b>(x: str<'a>) -> str<'static> {
 err|    |          ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| tests/fail/lifetimes_static_bound_t08.kl:17:17: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 17 |     fn leak<'b: 'static>(self, x: str<'b>) -> str<'static> {
 err|    |                 ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| 3 errors found
 
@@ -9348,7 +9429,7 @@ err|   = note: a lifetime is written in a signature or a declaration; in a body 
 err| tests/fail/lifetimes_syntax.kl:19:29: error: `'a` in a function type: Kl doesn't take a lifetime there yet
 err| 19 | fn in_fn_type<'a>(f: fn(str<'a>) -> i64) {}
 err|    |                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 7 errors found
 
 == build tests/fail/lifetimes_trait_box_static_tb1.kl
@@ -9975,11 +10056,11 @@ status 1
 err| tests/fail/lifetimes_two_x05_assoc_iter.kl:7:33: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 7 | impl<'a, 'b> Iterator for Words<'a, 'b> {
 err|   |                                 ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_two_x05_assoc_iter.kl:7:37: error: `'b` in a trait's method: Kl doesn't take a lifetime there yet
 err| 7 | impl<'a, 'b> Iterator for Words<'a, 'b> {
 err|   |                                     ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lifetimes_two_x05_assoc_iter.kl:8:21: error: `'a` in an associated type of a type with two lifetimes: Kl doesn't take a lifetime there yet
 err| 8 |     type Item = str<'a>;
 err|   |                     ^^
@@ -9987,7 +10068,7 @@ err|   = note: Kl takes named lifetimes in the signatures of functions and inher
 err| tests/fail/lifetimes_two_x05_assoc_iter.kl:9:37: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 9 |     fn next(var self) -> Option<str<'a>> {
 err|   |                                     ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 4 errors found
 
 == build tests/fail/lifetimes_xpart_c02_writable_target.kl
@@ -12797,7 +12878,7 @@ status 1
 err| tests/fail/lt1p_v10_nested_f8_param.kl:7:22: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 err| 7 | fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }
 err|   |                      ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
 err| 1 error found
 
@@ -16243,7 +16324,7 @@ status 1
 err| tests/fail/lt2x_c05_dyn_str_param_lt.kl:4:27: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 err| 4 | fn count<'a>(ws: [dyn]str<'a>) -> i64 { ws.len }
 err|   |                           ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
 err| 1 error found
 
@@ -16252,7 +16333,7 @@ status 1
 err| tests/fail/lt2x_c06_words_fn.kl:4:38: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 err| 4 | fn words<'a>(s: str<'a>) -> [dyn]str<'a> {
 err|   |                                      ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
 err| 1 error found
 
@@ -16320,35 +16401,35 @@ status 1
 err| tests/fail/lt2x_c13_trait_method_bound.kl:7:21: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 err| 7 | trait Mk { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a; }
 err|   |                     ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:7:38: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 7 | trait Mk { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a; }
 err|   |                                      ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:7:61: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 7 | trait Mk { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a; }
 err|   |                                                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:7:61: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 7 | trait Mk { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a; }
 err|   |                                                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:9:26: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 err| 9 | impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
 err|   |                          ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:9:43: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 9 | impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
 err|   |                                           ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:9:66: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 9 | impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
 err|   |                                                                  ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:9:66: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 9 | impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
 err|   |                                                                  ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c13_trait_method_bound.kl:9:69: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
 err| 9 | impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
 err|   |                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -16368,7 +16449,7 @@ status 1
 err| tests/fail/lt2x_c15_option_result_sig.kl:7:52: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 7 | fn maybe<'a>(r: Rest<'a>) -> Option<box dyn Show + 'a> { Some(box r) }
 err|   |                                                    ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_c15_option_result_sig.kl:7:63: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
 err| 7 | fn maybe<'a>(r: Rest<'a>) -> Option<box dyn Show + 'a> { Some(box r) }
 err|   |                                                               ^^^^^
@@ -16707,7 +16788,7 @@ status 1
 err| tests/fail/lt2x_r09_generic_plus_a.kl:7:45: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 7 | fn run<'a, T: Show>(x: T, b: box dyn Show + 'a) -> i64 { x.show() + b.show() }
 err|   |                                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| tests/fail/lt2x_r09_generic_plus_a.kl:10:38: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
 err| 10 |     print(run(Rest { s: "x", n: 0 }, box Rest { s: t[..], n: 1 }), "\n");
 err|    |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -19732,6 +19813,311 @@ err|   |         ^^^^^
 err|   = note: return a value instead (a copy, an owner such as a String or a `box T`, or an index), or take the storage as a view parameter and return a view of it
 err| 1 error found
 
+== build tests/fail/many_errors.kl
+status 1
+err| tests/fail/many_errors.kl:4:5: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:4:7: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:4:9: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:4:11: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:4:13: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:5:5: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:5:7: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:5:9: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:5:11: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:5:13: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:6:5: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:6:7: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:6:9: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:6:11: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:6:13: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:7:5: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:7:7: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:7:9: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:7:11: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:7:13: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:8:5: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:8:7: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:8:9: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:8:11: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:8:13: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:9:5: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |     ^
+err| tests/fail/many_errors.kl:9:7: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |       ^
+err| tests/fail/many_errors.kl:9:9: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |         ^
+err| tests/fail/many_errors.kl:9:11: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |           ^
+err| tests/fail/many_errors.kl:9:13: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |             ^
+err| tests/fail/many_errors.kl:10:5: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:10:7: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:10:9: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:10:11: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:10:13: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:11:5: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:11:7: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:11:9: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:11:11: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:11:13: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:12:5: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:12:7: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:12:9: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:12:11: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:12:13: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:13:5: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:13:7: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:13:9: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:13:11: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:13:13: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:14:5: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:14:7: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:14:9: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:14:11: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:14:13: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:15:5: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:15:7: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:15:9: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:15:11: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:15:13: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:16:5: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:16:7: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:16:9: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:16:11: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:16:13: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:17:5: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:17:7: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:17:9: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:17:11: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:17:13: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:18:5: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:18:7: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:18:9: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:18:11: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:18:13: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:19:5: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:19:7: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:19:9: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:19:11: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:19:13: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:20:5: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:20:7: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:20:9: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:20:11: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:20:13: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:21:5: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:21:7: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:21:9: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:21:11: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:21:13: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:22:5: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:22:7: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:22:9: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:22:11: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:22:13: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |             ^
+err| tests/fail/many_errors.kl:23:5: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |     ^
+err| tests/fail/many_errors.kl:23:7: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |       ^
+err| tests/fail/many_errors.kl:23:9: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |         ^
+err| tests/fail/many_errors.kl:23:11: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |           ^
+err| tests/fail/many_errors.kl:23:13: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |             ^
+err| ... and 30 more errors, not shown
+err| 130 errors found
+
 == build tests/fail/match_errors.kl
 status 1
 err| tests/fail/match_errors.kl:5:13: error: non-exhaustive match: missing variants `Shape.Rect`, `Shape.Empty`
@@ -21046,7 +21432,7 @@ err| 4 errors found
 
 == build tests/fail/modules_unreadable/main.kl
 status 1
-err| tests/fail/modules_unreadable/main.kl:3:5: error: can't read `tests/fail/modules_unreadable/text.kl`: it isn't UTF-8 text (a bad byte at offset 6)
+err| tests/fail/modules_unreadable/main.kl:3:5: error: can't read `tests/fail/modules_unreadable/text.kl`: it isn't UTF-8 text (line 1, column 7: byte 0xe9)
 err| 3 | use text;
 err|   |     ^^^^
 err|   = note: `use text;` names module `text`, the file `tests/fail/modules_unreadable/text.kl`
@@ -29059,6 +29445,20 @@ err| 8 | fn other( {
 err|   |           ^
 err| 3 errors found
 
+== build tests/fail/take_views.kl
+status 1
+err| tests/fail/take_views.kl:5:13: error: `take` can't empty this `str`: a view has no zero value
+err| 5 |     let a = take(&s);
+err|   |             ^^^^^^^^
+err|   = note: `take` leaves the zero value behind, and a view (a `str`, a `*T`, a slice) or a struct holding one has none that views anything
+err|   = help: `swap` it with another value of its type, or assign a new value
+err| tests/fail/take_views.kl:7:13: error: `take` can't empty this `(str, i64)`: a view has no zero value
+err| 7 |     let b = take(&pair);
+err|   |             ^^^^^^^^^^^
+err|   = note: `take` leaves the zero value behind, and a view (a `str`, a `*T`, a slice) or a struct holding one has none that views anything
+err|   = help: `swap` it with another value of its type, or assign a new value
+err| 2 errors found
+
 == build tests/fail/task_critical.kl
 status 1
 err| tests/fail/task_critical.kl:10:16: error: this `wait until` can never end: no other task runs inside `critical`
@@ -31496,6 +31896,164 @@ err|   = note: whatever gets a tuple takes its views to be apart, as a function 
 err|   = note: and an element of the tuple is used while it may hold both, before another element assignment makes them apart
 err|   = help: give the element a view apart from what `t` holds, or make the view where it is used; to swap two elements, assign both before `t` is used (`let x = t.0; t.0 = t.1; t.1 = x;`) or the whole tuple (`t = (t.1, t.0);`)
 err| 5 errors found
+
+== build tests/fail/type_fn_args.kl
+status 1
+err| tests/fail/type_fn_args.kl:48:13: error: `S.make` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 48 |     let a = S.make.<i64>;
+err|    |             ^^^^^^^^^^^^
+err|   = help: give the value a function type, which says them: `let f: fn(...) -> ... = S.make;`
+err| tests/fail/type_fn_args.kl:49:13: error: `S.make` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 49 |     let b = S.make.<i64>(1);
+err|    |             ^^^^^^^^^^^^
+err|   = help: leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = S.make(...);`)
+err| tests/fail/type_fn_args.kl:50:13: error: `S.plain` has no type parameters of its own, so it takes no type arguments
+err| 50 |     let c = S.plain.<i64>;
+err|    |             ^^^^^^^^^^^^^
+err|   = help: leave out the `.<...>`
+err| tests/fail/type_fn_args.kl:51:13: error: `G.wrap` has no type parameters of its own, so it takes no type arguments
+err| 51 |     let d = G.<i64>.wrap.<i64>;
+err|    |             ^^^^^^^^^^^^^^^^^^
+err|   = help: leave out the last `.<...>`
+err| tests/fail/type_fn_args.kl:52:13: error: `G.wrap` has no type parameters of its own, so it takes no type arguments
+err| 52 |     let e = G.wrap.<i64>(1);
+err|    |             ^^^^^^^^^^^^
+err|   = help: the type's go after its name: `G.<TYPE>.wrap`
+err| tests/fail/type_fn_args.kl:53:13: error: can't infer `T` for `S.make`: nothing here says which type it stands for
+err| 53 |     let f = S.make;
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the value a function type (`let f: fn(...) -> ... = ...`)
+err| tests/fail/type_fn_args.kl:54:13: error: can't infer `T` for `G.size`: nothing here says which type it stands for
+err| 54 |     let g = G.size();
+err|    |             ^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them after the type's name, `G.<TYPE>.size`
+err| tests/fail/type_fn_args.kl:55:13: error: can't infer `T` for `G.size`: nothing here says which type it stands for
+err| 55 |     let h = G.size;
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them after the type's name, `G.<TYPE>.size`
+err| tests/fail/type_fn_args.kl:56:13: error: can't infer `T` for `S.none`: nothing here says which type it stands for
+err| 56 |     let i = S.none();
+err|    |             ^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args.kl:57:13: error: can't infer `U` for the method `G.other`: nothing here says which type it stands for
+err| 57 |     let j = G.wrap(1).other();
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE>` after the name (the method `G.other` takes `<U>`), or give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args.kl:58:13: error: can't infer `T` for `G.wrap`: nothing here says which type it stands for
+err| 58 |     let q = G.wrap;
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them after the type's name, `G.<TYPE>.wrap`, or give the value a function type (`let f: fn(...) -> ... = ...`)
+err| tests/fail/type_fn_args.kl:59:13: error: `E.of` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 59 |     let r = E.of.<i64>;
+err|    |             ^^^^^^^^^^
+err|   = help: give the value a function type, which says them: `let f: fn(...) -> ... = E.of;`
+err| 12 errors found
+
+== build tests/fail/type_fn_args_says.kl
+status 1
+err| tests/fail/type_fn_args_says.kl:55:13: error: `S.un` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
+err| 55 |     let a = S.un.<i64>;
+err|    |             ^^^^^^^^^^
+err| tests/fail/type_fn_args_says.kl:10:15: note: it is declared here
+err| 10 |     unsafe fn un<T>(x: T) -> T {
+err|    |               ^^
+err|   = note: a call of a function value needs no `unsafe`, so it would call `S.un` unchecked
+err|   = help: wrap the call in a Kl function that ensures what `S.un` needs, and use that
+err| tests/fail/type_fn_args_says.kl:56:18: error: can't infer `T` for `S.nowhere`: nothing here says which type it stands for
+err| 56 |     let b: i64 = S.nowhere();
+err|    |                  ^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: no parameter of `S.nowhere` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_args_says.kl:57:13: error: can't infer `T`, `U` for `G.both`: nothing here says which type they stand for
+err| 57 |     let c = G.both();
+err|    |             ^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the type's after its name, `G.<TYPE>.both`, and give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args_says.kl:58:13: error: can't infer `T`, `U` for `G.pair`: nothing here says which type they stand for
+err| 58 |     let d = G.pair();
+err|    |             ^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args_says.kl:59:13: error: can't infer `U` for `S.mk`: nothing here says which type it stands for
+err| 59 |     let e = S.mk();
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args_says.kl:60:13: error: can't infer `Self`, `U` for `G.mk`: nothing here says which type they stand for
+err| 60 |     let f = G.mk();
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give the type's after its name, `G.<...>.mk`, and give the result a type (`let x: ... = ...`)
+err| tests/fail/type_fn_args_says.kl:61:13: error: can't infer `Self` for `G.plain`: nothing here says which type it stands for
+err| 61 |     let g = G.plain();
+err|    |             ^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them after the type's name, `G.<...>.plain`
+err| 7 errors found
+
+== build tests/fail/type_fn_bounds.kl
+status 1
+err| tests/fail/type_fn_bounds.kl:70:13: error: can't infer `T` for `S.own`: nothing here says which type it stands for
+err| 70 |     let a = S.own();
+err|    |             ^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: no parameter of `S.own` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:71:13: error: can't infer `T` for `S.other`: nothing here says which type it stands for
+err| 71 |     let b = S.other(1);
+err|    |             ^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: no parameter of `S.other` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:72:13: error: can't infer `T` for `S.conv_of`: nothing here says which type it stands for
+err| 72 |     let c = S.conv_of(S { n: 1 });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: no parameter of `S.conv_of` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:73:13: error: can't infer `U` for `S.mk`: nothing here says which type it stands for
+err| 73 |     let d = S.mk();
+err|    |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: no parameter of `S.mk` says `U`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:74:13: error: can't infer `T`, `F` for `S.closure`: nothing here says which type they stand for
+err| 74 |     let e = S.closure;
+err|    |             ^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: only a call can say it: call `S.closure` in a function of your own, and use that as the value
+err| tests/fail/type_fn_bounds.kl:75:27: error: can't infer `T` for `S.item`: nothing here says which type it stands for
+err| 75 |     let f: fn(S) -> i64 = S.item;
+err|    |                           ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: only a call can say it: call `S.item` in a function of your own, and use that as the value
+err| tests/fail/type_fn_bounds.kl:76:13: error: `S.own` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 76 |     let g = S.own.<S>();
+err|    |             ^^^^^^^^^
+err|   = help: no parameter of `S.own` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:77:13: error: `S.own` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 77 |     let h = S.own.<S>;
+err|    |             ^^^^^^^^^
+err|   = help: no parameter of `S.own` says `T`, nor does its result, so nothing can: declare the function with a parameter or a result whose type has it
+err| tests/fail/type_fn_bounds.kl:78:13: error: `S.closure` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 78 |     let i = S.closure.<u8>;
+err|    |             ^^^^^^^^^^^^^^
+err|   = help: only a call can say it: call `S.closure` in a function of your own, and use that as the value
+err| tests/fail/type_fn_bounds.kl:79:13: error: `G.id` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 79 |     let j = G.<i64>.id.<i64>(1);
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = help: leave out the last `.<...>`: its types are inferred from the arguments, then from the type the context expects (`let x: ... = G.<i64>.id(...);`)
+err| tests/fail/type_fn_bounds.kl:80:13: error: `G.id` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 80 |     let k = G.id.<i64>(1);
+err|    |             ^^^^^^^^^^
+err|   = help: leave them out: they are inferred from the arguments, then from the type the context expects (`let x: ... = G.<TYPE>.id(...);`)
+err| tests/fail/type_fn_bounds.kl:81:13: error: `G.id` can't be given its type arguments: Kl doesn't take them after a type's function yet
+err| 81 |     let l = G.<i64>.id.<i64>;
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = help: give the value a function type, which says them: `let f: fn(...) -> ... = G.<i64>.id;`
+err| 12 errors found
 
 == build tests/fail/type_mismatch.kl
 status 1

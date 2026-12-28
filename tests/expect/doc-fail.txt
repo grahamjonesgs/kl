@@ -1532,12 +1532,25 @@ tree| frag.html file 644 n1 032b2ed143f55468
 tree| prog dir 755
 tree| prog/generics_views.kl file 644 n1 eee5c0a25b72c0cd
 
+== doc tests/fail/getter_fn_pointers.kl --fragment
+status 0
+tree| frag.html file 644 n1 be07ce087a75d820
+tree| prog dir 755
+tree| prog/getter_fn_pointers.kl file 644 n1 954f0a9e7120b080
+
 == doc tests/fail/getters/main.kl --fragment
 status 0
-tree| frag.html file 644 n1 c83c37ef18041af3
+tree| frag.html file 644 n1 97efd4a755b55485
 tree| prog dir 755
 tree| prog/geo.kl file 644 n1 fb7a9dd3d62efafc
-tree| prog/main.kl file 644 n1 9e9bb8d04173a525
+tree| prog/main.kl file 644 n1 e2f34eb271a3137c
+
+== doc tests/fail/getters_generic/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 3366953a6d5efcb3
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 38ecc74df00f81cf
+tree| prog/shape.kl file 644 n1 8052c7863e37aab1
 
 == doc tests/fail/global_errors.kl --fragment
 status 0
@@ -1977,6 +1990,25 @@ tree| frag.html file 644 n1 79d6227fdb6297fe
 tree| prog dir 755
 tree| prog/held_unknown_no_loan.kl file 644 n1 07c51aebff60cf71
 
+== doc tests/fail/hidden_controls.kl --fragment
+status 1
+err| prog/hidden_controls.kl:7:5: error: unexpected character `\u{200f}`
+err| 7 |     \u{200f}
+err|   |     ^^^^^^^^
+err| prog/hidden_controls.kl:13:13: error: character literal must be one byte (ASCII)
+err| 13 |     let c = '\u{202e}';
+err|    |             ^^^^^^^^^
+err|   = help: text holds it as its UTF-8 bytes: `"\u{202e}"`, or `append(&s, "\u{202e}")` to add it to a String
+err| 2 errors found
+tree| prog dir 755
+tree| prog/hidden_controls.kl file 644 n1 b9ae7bb3e7d42105
+
+== doc tests/fail/hidden_controls_devices.kl --fragment
+status 0
+tree| frag.html file 644 n1 f393b56b89aa5d68
+tree| prog dir 755
+tree| prog/hidden_controls_devices.kl file 644 n1 90457d6f6db6f2be
+
 == doc tests/fail/hide_cycle.kl --fragment
 status 0
 tree| frag.html file 644 n1 b58cae6d85a709f8
@@ -2207,7 +2239,7 @@ tree| prog/kf17_into_through_where_copy_rev.kl file 644 n1 3d90da3617d3e850
 status 0
 tree| frag.html file 644 n1 3dc7935cabb0289e
 tree| prog dir 755
-tree| prog/kf17_tryinto_generic_after_where.kl file 644 n1 84553b42aac000d2
+tree| prog/kf17_tryinto_generic_after_where.kl file 644 n1 352ec19db2520364
 
 == doc tests/fail/kf18_enum_payload_struct_view_instance.kl --fragment
 status 0
@@ -2448,7 +2480,7 @@ tree| prog/lifetimes_longest_free.kl file 644 n1 4d567873e4a64409
 status 0
 tree| frag.html file 644 n1 364d7c1ce4627fe4
 tree| prog dir 755
-tree| prog/lifetimes_not_yet.kl file 644 n1 1c9e4ff3332fe8c4
+tree| prog/lifetimes_not_yet.kl file 644 n1 c17f34801dd27f81
 
 == doc tests/fail/lifetimes_projection_name_it_j8.kl --fragment
 status 0
@@ -6830,6 +6862,313 @@ tree| frag.html file 644 n1 227c8416285a0c21
 tree| prog dir 755
 tree| prog/main_result_view.kl file 644 n1 b2bbee599cae0568
 
+== doc tests/fail/many_errors.kl --fragment
+status 1
+err| prog/many_errors.kl:4:5: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:4:7: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:4:9: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:4:11: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:4:13: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:5:5: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:5:7: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:5:9: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:5:11: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:5:13: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:6:5: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:6:7: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:6:9: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:6:11: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:6:13: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:7:5: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:7:7: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:7:9: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:7:11: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:7:13: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:8:5: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:8:7: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:8:9: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:8:11: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:8:13: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:9:5: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |     ^
+err| prog/many_errors.kl:9:7: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |       ^
+err| prog/many_errors.kl:9:9: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |         ^
+err| prog/many_errors.kl:9:11: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |           ^
+err| prog/many_errors.kl:9:13: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |             ^
+err| prog/many_errors.kl:10:5: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:10:7: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:10:9: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:10:11: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:10:13: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:11:5: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:11:7: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:11:9: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:11:11: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:11:13: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:12:5: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:12:7: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:12:9: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:12:11: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:12:13: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:13:5: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:13:7: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:13:9: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:13:11: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:13:13: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:14:5: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:14:7: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:14:9: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:14:11: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:14:13: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:15:5: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:15:7: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:15:9: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:15:11: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:15:13: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:16:5: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:16:7: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:16:9: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:16:11: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:16:13: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:17:5: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:17:7: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:17:9: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:17:11: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:17:13: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:18:5: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:18:7: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:18:9: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:18:11: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:18:13: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:19:5: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:19:7: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:19:9: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:19:11: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:19:13: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:20:5: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:20:7: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:20:9: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:20:11: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:20:13: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:21:5: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:21:7: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:21:9: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:21:11: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:21:13: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:22:5: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:22:7: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:22:9: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:22:11: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:22:13: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |             ^
+err| prog/many_errors.kl:23:5: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |     ^
+err| prog/many_errors.kl:23:7: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |       ^
+err| prog/many_errors.kl:23:9: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |         ^
+err| prog/many_errors.kl:23:11: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |           ^
+err| prog/many_errors.kl:23:13: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |             ^
+err| ... and 30 more errors, not shown
+err| 130 errors found
+tree| prog dir 755
+tree| prog/many_errors.kl file 644 n1 c4185484f0b90c6b
+
 == doc tests/fail/match_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 3f87a14e544e2393
@@ -7342,13 +7681,13 @@ tree| prog/shapes.kl file 644 n1 6e98e0f36ea7af0e
 
 == doc tests/fail/modules_unreadable/main.kl --fragment
 status 1
-err| prog/main.kl:3:5: error: can't read `prog/text.kl`: it isn't UTF-8 text (a bad byte at offset 6)
+err| prog/main.kl:3:5: error: can't read `prog/text.kl`: it isn't UTF-8 text (line 1, column 7: byte 0xe9)
 err| 3 | use text;
 err|   |     ^^^^
 err|   = note: `use text;` names module `text`, the file `prog/text.kl`
 err| 1 error found
 tree| prog dir 755
-tree| prog/main.kl file 644 n1 f72d3c46a033d002
+tree| prog/main.kl file 644 n1 70b4f5a5ddf4b2c2
 tree| prog/text.kl file 644 n1 1723a183bfaf5fd4
 
 == doc tests/fail/moves.kl --fragment
@@ -9611,6 +9950,12 @@ err| 3 errors found
 tree| prog dir 755
 tree| prog/syntax_errors.kl file 644 n1 e66097cf29eaf2f9
 
+== doc tests/fail/take_views.kl --fragment
+status 0
+tree| frag.html file 644 n1 e9e44e6d55693d49
+tree| prog dir 755
+tree| prog/take_views.kl file 644 n1 5991ec41aadee758
+
 == doc tests/fail/task_critical.kl --fragment
 status 0
 tree| frag.html file 644 n1 fd460c35a1bb3cce
@@ -10057,6 +10402,24 @@ status 0
 tree| frag.html file 644 n1 6baa7d6373fe4fe0
 tree| prog dir 755
 tree| prog/tuplehole_swap.kl file 644 n1 47552d2322f6cd22
+
+== doc tests/fail/type_fn_args.kl --fragment
+status 0
+tree| frag.html file 644 n1 2d5966917182cba5
+tree| prog dir 755
+tree| prog/type_fn_args.kl file 644 n1 4b814a8671fd43bc
+
+== doc tests/fail/type_fn_args_says.kl --fragment
+status 0
+tree| frag.html file 644 n1 3bf95c775fd259b8
+tree| prog dir 755
+tree| prog/type_fn_args_says.kl file 644 n1 2e4864b61e611e3e
+
+== doc tests/fail/type_fn_bounds.kl --fragment
+status 0
+tree| frag.html file 644 n1 7041cbdc42e05e53
+tree| prog dir 755
+tree| prog/type_fn_bounds.kl file 644 n1 0a9a7a297909a734
 
 == doc tests/fail/type_mismatch.kl --fragment
 status 0

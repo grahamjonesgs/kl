@@ -163,13 +163,23 @@ blk 0 5565f1cc56f8 53545113ff9c
 
 == multidoc corpus tests/fail/getters/main.kl modules-first
 status 0
-msgs 33 d1d2715ce3cf4398
-blk 0 6cf51b291b1c ebc77fd82ba3 ed7242a021a4
+msgs 33 cbb02f82e0ea6c7b
+blk 0 f317ae72887f 7d1d43430819 ed7242a021a4
 
 == multidoc corpus tests/fail/getters/main.kl program-first
 status 0
-msgs 28 01badae643d79675
-blk 0 1b1400885906 4bd1c9bdf08a
+msgs 28 9d155c1d532ed6c2
+blk 0 c9f09c8fa1a5 f827345f376e
+
+== multidoc corpus tests/fail/getters_generic/main.kl modules-first
+status 0
+msgs 33 9a1b53640815e3a4
+blk 0 ce164d8df673 caca84d1f8bc ed7242a021a4
+
+== multidoc corpus tests/fail/getters_generic/main.kl program-first
+status 0
+msgs 28 75702de2bc0f6589
+blk 0 53f8e4a7f36e 1d2115abbbc8
 
 == multidoc corpus tests/fail/gtraits_handlers/main.kl modules-first
 status 0
@@ -640,6 +650,16 @@ blk 0 52c2449a4126 78d818a74089 ed7242a021a4
 status 0
 msgs 28 cdb9aa710cdfae86
 blk 0 0ff42a2d8e52 2a7c29f8913b
+
+== multidoc corpus tests/lsp/modren/main.kl modules-first
+status 0
+msgs 51 015f6a42e8babcda
+blk 0 4e0f899cfb2a a8e9709cf422 23a65ab91813 b0755d66f733
+
+== multidoc corpus tests/lsp/modren/main.kl program-first
+status 0
+msgs 45 5d3ad29f31afaf46
+blk 0 f172d1d2d363 02beb41e1cf4 fc83fd24eaa8
 
 == multidoc corpus tests/lsp/mods/main.kl modules-first
 status 0

@@ -8250,29 +8250,29 @@ err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found
 
-== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux
+== build guide/guide-22-editing-and-debugging-L567.kl klausscpu-linux
 status 0
-ir 05b5ddc5466080d4
+ir 44c2a47d0e34b65a
 
-== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux --checked
+== build guide/guide-22-editing-and-debugging-L567.kl klausscpu-linux --checked
 status 0
-ir 2451e19fcb832e43
+ir a2235b5154997a09
 
-== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux -g
+== build guide/guide-22-editing-and-debugging-L567.kl klausscpu-linux -g
 status 0
-ir ce3695a0b53e9ce7
+ir 9c5b9ab72e5705ff
 
-== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux
+== build guide/guide-22-editing-and-debugging-L567.kl x86_64-linux
 status 0
-ir c3e94f3859a7e516
+ir 6bb23df26c78b154
 
-== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux --checked
+== build guide/guide-22-editing-and-debugging-L567.kl x86_64-linux --checked
 status 0
-ir 664b092a298c0879
+ir 22051d36ed60e32f
 
-== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux -g
+== build guide/guide-22-editing-and-debugging-L567.kl x86_64-linux -g
 status 0
-ir 445d4369f9a9d875
+ir 323c876b8c26290d
 
 == build guide/guide-appendix-lifetimes-L106.kl klausscpu-linux
 status 0
@@ -8606,15 +8606,15 @@ status 1
 err| guide-appendix-lifetimes-L628.kl:2:10: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
 err|   |          ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| guide-appendix-lifetimes-L628.kl:2:27: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
 err|   |                           ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| guide-appendix-lifetimes-L628.kl:2:39: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
 err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
 err|   |                                       ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 3 errors found
 
 == build guide/guide-appendix-lifetimes-L642.kl x86_64-linux
@@ -8622,7 +8622,7 @@ status 1
 err| guide-appendix-lifetimes-L642.kl:1:19: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 err| 1 | fn f<'a>(x: (*str<'a>, i64)) {}
 err|   |                   ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
 err| 1 error found
 
@@ -8694,3 +8694,512 @@ err| 12 |     print(r, "\n");
 err|    |           ^
 err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
 err| 1 error found
+
+== build guide/guide-short-L133.kl klausscpu-linux
+status 0
+ir 019d38d7af40974d
+
+== build guide/guide-short-L133.kl klausscpu-linux --checked
+status 0
+ir 4047a4c78266ec39
+
+== build guide/guide-short-L133.kl klausscpu-linux -g
+status 0
+ir e3ef56083eb89796
+
+== build guide/guide-short-L133.kl x86_64-linux
+status 0
+ir 18efdf99d8d8451b
+
+== build guide/guide-short-L133.kl x86_64-linux --checked
+status 0
+ir 263a4f0a278c0a07
+
+== build guide/guide-short-L133.kl x86_64-linux -g
+status 0
+ir 9f34a8ba47c3bbfc
+
+== build guide/guide-short-L154.kl klausscpu-linux
+status 0
+ir 054a4d9d547ee109
+
+== build guide/guide-short-L154.kl klausscpu-linux --checked
+status 0
+ir fd4310967e77d847
+
+== build guide/guide-short-L154.kl klausscpu-linux -g
+status 0
+ir 3862c558e0590d3d
+
+== build guide/guide-short-L154.kl x86_64-linux
+status 0
+ir 270b815f6319d91f
+
+== build guide/guide-short-L154.kl x86_64-linux --checked
+status 0
+ir 9c169b1fb870769d
+
+== build guide/guide-short-L154.kl x86_64-linux -g
+status 0
+ir a06bcd04a6dc8673
+
+== build guide/guide-short-L177.kl x86_64-linux
+status 1
+err| guide-short-L177.kl:4:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
+err| 4 |     Board.switches = 1;
+err|   |     ^^^^^^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-short-L190.kl x86_64-linux
+status 1
+err| guide-short-L190.kl:4:18: error: 16 is too wide for the 4-bit field `Rgb.led1.r` (0..=15, 0xF)
+err| 4 |     Rgb.led1.r = 16;
+err|   |                  ^^
+err| 1 error found
+
+== build guide/guide-short-L207.kl x86_64-linux
+status 1
+err| guide-short-L207.kl:4:5: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and klc can't tell that this has been checked here
+err| 4 |     Uart.tx_data = 'h';
+err|   |     ^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'h'`
+err| guide-short-L207.kl:5:5: error: `Uart.tx_data` can be written only when `!status.tx_busy`, and that check is used up
+err| 5 |     Uart.tx_data = 'i';
+err|   |     ^^^^^^^^^^^^^^^^^^
+err| guide-short-L207.kl:4:5: note: this write of `Uart.tx_data` used it up
+err| 4 |     Uart.tx_data = 'h';
+err|   |     ^^^^^^^^^^^^^^^^^^
+err|   = note: a write before that is lost
+err|   = help: wait for it: `wait Uart.tx_data = 'i'`
+err| 2 errors found
+
+== build guide/guide-short-L223.kl klausscpu-none
+status 0
+ir eea0cea205ef69f5
+
+== build guide/guide-short-L223.kl klausscpu-none -g
+status 0
+ir e8271d5703dbb26f
+
+== build guide/guide-short-L223.kl x86_64-linux
+status 0
+ir 61f251223b2eda76
+
+== build guide/guide-short-L223.kl x86_64-linux --checked
+status 0
+ir 73056f381555fede
+
+== build guide/guide-short-L223.kl x86_64-linux -g
+status 0
+ir 860c6597bc6ef217
+
+== build guide/guide-short-L245.kl klausscpu-linux
+status 0
+ir ce01992cb3409db3
+
+== build guide/guide-short-L245.kl klausscpu-linux --checked
+status 0
+ir 7a7713e50a1895e8
+
+== build guide/guide-short-L245.kl klausscpu-linux -g
+status 0
+ir 315bdea39dfb8de4
+
+== build guide/guide-short-L245.kl x86_64-linux
+status 0
+ir 2152e95dd8429949
+
+== build guide/guide-short-L245.kl x86_64-linux --checked
+status 0
+ir 5fd90239ff41f88e
+
+== build guide/guide-short-L245.kl x86_64-linux -g
+status 0
+ir 3ccc06dda169c1ba
+
+== build guide/guide-short-L281.kl klausscpu-none
+status 0
+ir 44a1ad22304e3ed4
+
+== build guide/guide-short-L281.kl klausscpu-none -g
+status 0
+ir c51d8ee90c5c6cd5
+
+== build guide/guide-short-L281.kl x86_64-linux
+status 0
+ir 61de1800e949b285
+
+== build guide/guide-short-L281.kl x86_64-linux --checked
+status 0
+ir 3f83bf6e566747e9
+
+== build guide/guide-short-L281.kl x86_64-linux -g
+status 0
+ir 0d35d1ad6833dcbb
+
+== build guide/guide-short-L329.kl x86_64-linux
+status 1
+err| guide-short-L329.kl:4:5: error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+err| 4 |     count += 1;
+err|   |     ^^^^^
+err| guide-short-L329.kl:8:16: note: the main program's use
+err| 8 |     wait until count > 3;
+err|   |                ^^^^^
+err| guide-short-L329.kl:1:5: note: declare it `shared var count`, so that every access reads or writes memory
+err| 1 | var count: u32 = 0;
+err|   |     ^^^^^
+err| 1 error found
+
+== build guide/guide-short-L354.kl x86_64-linux
+status 1
+err| guide-short-L354.kl:8:5: error: `count += 1` can lose an update: the `every` handler writes `count` too
+err| 8 |     count += 1;
+err|   |     ^^^^^^^^^^
+err| guide-short-L354.kl:4:5: note: the handler writes it here
+err| 4 |     count += 1;
+err|   |     ^^^^^
+err|   = note: it is a read, a change and a write, and the handler can run in between
+err|   = help: use the atomic operation: `count.fetch_add(1);`
+err| 1 error found
+
+== build guide/guide-short-L378.kl klausscpu-linux
+status 0
+ir 1ceeaef2a7fd7603
+
+== build guide/guide-short-L378.kl klausscpu-linux --checked
+status 0
+ir c5dffc74596e6454
+
+== build guide/guide-short-L378.kl klausscpu-linux -g
+status 0
+ir 279e497bbb3f1fb8
+
+== build guide/guide-short-L378.kl x86_64-linux
+status 0
+ir 3d340b79c9a48105
+
+== build guide/guide-short-L378.kl x86_64-linux --checked
+status 0
+ir 8b88053faa3f78ea
+
+== build guide/guide-short-L378.kl x86_64-linux -g
+status 0
+ir ec1a63202ec575d6
+
+== build guide/guide-short-L39.kl klausscpu-linux
+status 0
+ir e856531c52286e1c
+
+== build guide/guide-short-L39.kl klausscpu-linux --checked
+status 0
+ir ad8b85950875b2d3
+
+== build guide/guide-short-L39.kl klausscpu-linux -g
+status 0
+ir 4f443c5b7418eb98
+
+== build guide/guide-short-L39.kl x86_64-linux
+status 0
+ir 430dc82a71485bae
+
+== build guide/guide-short-L39.kl x86_64-linux --checked
+status 0
+ir 2579fbcee21ef0cd
+
+== build guide/guide-short-L39.kl x86_64-linux -g
+status 0
+ir 65f8eccca56c310e
+
+== build guide/guide-short-L412.kl klausscpu-linux
+status 0
+ir 62b59a9ec5414ac5
+
+== build guide/guide-short-L412.kl klausscpu-linux --checked
+status 0
+ir da258906fe9e8088
+
+== build guide/guide-short-L412.kl klausscpu-linux -g
+status 0
+ir fbd166c2a2de88d1
+
+== build guide/guide-short-L412.kl x86_64-linux
+status 0
+ir fb148df00683d7df
+
+== build guide/guide-short-L412.kl x86_64-linux --checked
+status 0
+ir e61e2d0e6328c79a
+
+== build guide/guide-short-L412.kl x86_64-linux -g
+status 0
+ir 255f74d746fc0257
+
+== build guide/guide-short-L447.kl klausscpu-linux
+status 0
+ir 8ce5f10b731142d8
+
+== build guide/guide-short-L447.kl klausscpu-linux --checked
+status 0
+ir 8695643b12c98e89
+
+== build guide/guide-short-L447.kl klausscpu-linux -g
+status 0
+ir 15b1df8078211e6f
+
+== build guide/guide-short-L447.kl x86_64-linux
+status 0
+ir 1be69dd1e42b5272
+
+== build guide/guide-short-L447.kl x86_64-linux --checked
+status 0
+ir ab320586dcd77857
+
+== build guide/guide-short-L447.kl x86_64-linux -g
+status 0
+ir 09c58421aea1cfa5
+
+== build guide/guide-short-L488.kl klausscpu-linux
+status 0
+ir 43ec0b5d783fbd94
+
+== build guide/guide-short-L488.kl klausscpu-linux --checked
+status 0
+ir 0ad6b938c4a08ce9
+
+== build guide/guide-short-L488.kl klausscpu-linux -g
+status 0
+ir 15ef1b84dce1ac41
+
+== build guide/guide-short-L488.kl x86_64-linux
+status 0
+ir 8471850f191df976
+
+== build guide/guide-short-L488.kl x86_64-linux --checked
+status 0
+ir 9f913171e3cb4123
+
+== build guide/guide-short-L488.kl x86_64-linux -g
+status 0
+ir 2766370fdca1cf6f
+
+== build guide/guide-short-L538.kl klausscpu-linux
+status 0
+ir dfef5878c93506f4
+
+== build guide/guide-short-L538.kl klausscpu-linux --checked
+status 0
+ir a40d2f7302a59c04
+
+== build guide/guide-short-L538.kl klausscpu-linux -g
+status 0
+ir 43bd9c46645c91e6
+
+== build guide/guide-short-L538.kl x86_64-linux
+status 0
+ir f9a76b18cdfcd7c6
+
+== build guide/guide-short-L538.kl x86_64-linux --checked
+status 0
+ir 2527608afc561a56
+
+== build guide/guide-short-L538.kl x86_64-linux -g
+status 0
+ir a1e2d0b32f3b8c68
+
+== build guide/guide-short-L61.kl x86_64-linux
+status 1
+err| guide-short-L61.kl:3:5: error: cannot assign to `count`, which is not declared with `var`
+err| 3 |     count = 2;
+err|   |     ^^^^^
+err| guide-short-L61.kl:2:9: note: `count` is declared here; use `var` to make it mutable
+err| 2 |     let count = 1;
+err|   |         ^^^^^
+err| 1 error found
+
+== build guide/guide-short-L650.kl klausscpu-none
+status 0
+ir d1a1560e00741db4
+
+== build guide/guide-short-L650.kl klausscpu-none -g
+status 0
+ir 12ae406a6087146d
+
+== build guide/guide-short-L760.kl klausscpu-linux
+status 0
+ir b307acae841dd2ae
+
+== build guide/guide-short-L760.kl klausscpu-linux --checked
+status 0
+ir c5a81c02423f0caa
+
+== build guide/guide-short-L760.kl klausscpu-linux -g
+status 0
+ir a893688187d71797
+
+== build guide/guide-short-L760.kl x86_64-linux
+status 0
+ir a39fe455a37ba664
+
+== build guide/guide-short-L760.kl x86_64-linux --checked
+status 0
+ir 0369412b969310c4
+
+== build guide/guide-short-L760.kl x86_64-linux -g
+status 0
+ir 0e6eb67684337651
+
+== build guide/guide-short-L777.kl klausscpu-linux
+status 0
+ir dd4900afa2f13d52
+
+== build guide/guide-short-L777.kl klausscpu-linux --checked
+status 0
+ir 68d266959966de96
+
+== build guide/guide-short-L777.kl klausscpu-linux -g
+status 0
+ir 86ae345845d8b059
+
+== build guide/guide-short-L777.kl x86_64-linux
+status 0
+ir 3269e4315da30040
+
+== build guide/guide-short-L777.kl x86_64-linux --checked
+status 0
+ir 2b81c4d3528ba454
+
+== build guide/guide-short-L777.kl x86_64-linux -g
+status 0
+ir a9a8a2ecf07bdb1f
+
+== build guide/guide-short-L801.kl klausscpu-linux
+status 0
+ir 2c1b471ba36a5862
+
+== build guide/guide-short-L801.kl klausscpu-linux --checked
+status 0
+ir 05ed5b5797cf8d13
+
+== build guide/guide-short-L801.kl klausscpu-linux -g
+status 0
+ir 937db73aafc84405
+
+== build guide/guide-short-L801.kl x86_64-linux
+status 0
+ir 7043758c9d962334
+
+== build guide/guide-short-L801.kl x86_64-linux --checked
+status 0
+ir 833c6b7d645696b9
+
+== build guide/guide-short-L801.kl x86_64-linux -g
+status 0
+ir bcf5fde2ccc248fb
+
+== build guide/guide-short-L83.kl klausscpu-linux
+status 0
+ir 24537bd588e9f720
+
+== build guide/guide-short-L83.kl klausscpu-linux --checked
+status 0
+ir 8001bd82a59ef7c3
+
+== build guide/guide-short-L83.kl klausscpu-linux -g
+status 0
+ir ced8d49a447b7321
+
+== build guide/guide-short-L83.kl x86_64-linux
+status 0
+ir 2d92740ff6eb4e26
+
+== build guide/guide-short-L83.kl x86_64-linux --checked
+status 0
+ir a8e20e6aed736bc9
+
+== build guide/guide-short-L83.kl x86_64-linux -g
+status 0
+ir fc1248b2d25b5743
+
+== build guide/guide-short-L833.kl klausscpu-linux
+status 0
+ir e2779be2ac214ce1
+
+== build guide/guide-short-L833.kl klausscpu-linux --checked
+status 0
+ir d543b3fd6b151e9a
+
+== build guide/guide-short-L833.kl klausscpu-linux -g
+status 0
+ir c593ee56affb800a
+
+== build guide/guide-short-L833.kl x86_64-linux
+status 0
+ir 0cb13677c2db09b7
+
+== build guide/guide-short-L833.kl x86_64-linux --checked
+status 0
+ir bb89c72a10eb2838
+
+== build guide/guide-short-L833.kl x86_64-linux -g
+status 0
+ir fb2bfd907f2161d4
+
+== build guide/guide-short-L889.kl klausscpu-linux
+status 0
+ir ebf51d4710a1a940
+
+== build guide/guide-short-L889.kl klausscpu-linux --checked
+status 0
+ir 7eeea1440ce5d545
+
+== build guide/guide-short-L889.kl klausscpu-linux -g
+status 0
+ir 8a330be0c0eec165
+
+== build guide/guide-short-L889.kl x86_64-linux
+status 0
+ir 0994bfed1733a2f2
+
+== build guide/guide-short-L889.kl x86_64-linux --checked
+status 0
+ir b799d657666c160f
+
+== build guide/guide-short-L889.kl x86_64-linux -g
+status 0
+ir b4159b61bbf74217
+
+== build guide/guide-short-L919.kl x86_64-linux
+status 1
+err| guide-short-L919.kl:5:11: error: `a` is used here after it was moved
+err| 5 |     print(a, "\n");
+err|   |           ^
+err| guide-short-L919.kl:4:13: note: `a` is moved here
+err| 4 |     let b = a;
+err|   |             ^
+err|   = note: `a` is a String, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(a)`, or give it a new value before using it again
+err| 1 error found
+
+== build guide/guide-short-L936.kl klausscpu-linux
+status 0
+ir f3bf0d64597b7a4f
+
+== build guide/guide-short-L936.kl klausscpu-linux --checked
+status 0
+ir 0c416cef02b1f3ff
+
+== build guide/guide-short-L936.kl klausscpu-linux -g
+status 0
+ir 8c056b4ad9c9725e
+
+== build guide/guide-short-L936.kl x86_64-linux
+status 0
+ir 786338338d09a0c5
+
+== build guide/guide-short-L936.kl x86_64-linux --checked
+status 0
+ir e5e54791ac3ccb15
+
+== build guide/guide-short-L936.kl x86_64-linux -g
+status 0
+ir b86e977a1008fc3c

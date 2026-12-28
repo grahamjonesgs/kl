@@ -526,8 +526,11 @@ tests/fail/generics_size_values.kl	s 0	o badc6a5868f6	e -
 tests/fail/generics_syntax.kl	s 1	o -	e 8db142d6421a
 tests/fail/generics_t_rules.kl	s 0	o 2b0ac10cae2c	e -
 tests/fail/generics_views.kl	s 1	o -	e 9a33b1757a00
+tests/fail/getter_fn_pointers.kl	s 0	o 7abec90c458e	e -
 tests/fail/getters/geo.kl	s 1	o -	e 18b905a65b25
-tests/fail/getters/main.kl	s 0	o 420f8b111c46	e -
+tests/fail/getters/main.kl	s 0	o b20b5181c677	e -
+tests/fail/getters_generic/main.kl	s 0	o 88afe345a6d8	e -
+tests/fail/getters_generic/shape.kl	s 0	o 3010ebf54453	e -
 tests/fail/global_errors.kl	s 1	o -	e 4ecd0a419147
 tests/fail/gtraits_append_read_only.kl	s 1	o -	e b5021bbee219
 tests/fail/gtraits_budget.kl	s 0	o 0248af36309e	e -
@@ -597,6 +600,8 @@ tests/fail/hashmap_values_mut_then_insert.kl	s 1	o -	e aea2c0835ac1
 tests/fail/hashmap_view_key.kl	s 1	o -	e 83ded9f9abb2
 tests/fail/heap_errors.kl	s 0	o 827b934fc855	e -
 tests/fail/held_unknown_no_loan.kl	s 0	o c5f286bc4fba	e -
+tests/fail/hidden_controls.kl	s 1	o -	e 596bbccca76c
+tests/fail/hidden_controls_devices.kl	s 1	o -	e 67aca3c9e76e
 tests/fail/hide_cycle.kl	s 1	o -	e 80011edb4ec7
 tests/fail/hide_cycle_plain.kl	s 1	o -	e 65edfbc00fd7
 tests/fail/hw_access_errors.kl	s 1	o -	e e4f27dbc299f
@@ -631,7 +636,7 @@ tests/fail/kf17_into_generic_impl_after_where.kl	s 0	o 401c8b0278a3	e -
 tests/fail/kf17_into_generic_impl_before_where.kl	s 1	o -	e 8666455e5639
 tests/fail/kf17_into_through_where_copy.kl	s 1	o -	e 23d6b9631dd1
 tests/fail/kf17_into_through_where_copy_rev.kl	s 1	o -	e 6a278f8e1f61
-tests/fail/kf17_tryinto_generic_after_where.kl	s 1	o -	e 88eb6b2cffea
+tests/fail/kf17_tryinto_generic_after_where.kl	s 1	o -	e 04511380dfb9
 tests/fail/kf18_enum_payload_struct_view_instance.kl	s 0	o 8474ef1188e7	e -
 tests/fail/kf18_enum_payload_view_instance_dangling.kl	s 0	o 8a0411a66a07	e -
 tests/fail/kf18_enum_payload_view_instance_first.kl	s 1	o -	e 3ec472a9509e
@@ -1246,7 +1251,7 @@ tests/fail/lts_dyn_view_result_free.kl	s 1	o -	e fb2bce27c70f
 tests/fail/lts_elem_sibling_none.kl	s 0	o 0983f72a375e	e -
 tests/fail/lts_elem_view_push_free.kl	s 0	o 98f29aab6052	e -
 tests/fail/lts_elem_view_push_none.kl	s 1	o -	e 5851a331e3e9
-tests/fail/lts_field_of_marked_free.kl	s 1	o -	e 40196e657a2b
+tests/fail/lts_field_of_marked_free.kl	s 1	o -	e 831166e63d94
 tests/fail/lts_fix2_f13_ptr_owner_copy.kl	s 0	o 1ceb6bc3ebc3	e -
 tests/fail/lts_fix2_f23_callee_two_params.kl	s 0	o 33d537507009	e -
 tests/fail/lts_fix2_f26_vs_elem.kl	s 1	o -	e 9d159bc04616
@@ -1387,6 +1392,7 @@ tests/fail/lts_two_inputs_free.kl	s 0	o 08e6c3d264b3	e -
 tests/fail/lts_two_inputs_none.kl	s 1	o -	e 2312b5ff2fe4
 tests/fail/main_result_ok_value.kl	s 1	o -	e bd604d6020a5
 tests/fail/main_result_view.kl	s 1	o -	e a868fbb145ef
+tests/fail/many_errors.kl	s 1	o -	e b901389908e7
 tests/fail/match_errors.kl	s 0	o a0dd0111feb0	e -
 tests/fail/match_many_arms.kl	s 1	o -	e 6d557da50bbd
 tests/fail/match_too_complex.kl	s 1	o -	e c9a930096abf
@@ -1453,8 +1459,8 @@ tests/fail/modules_unknown/tools.kl	s 1	o -	e 7893edc9a7d6
 tests/fail/modules_unknown_types/m.kl	s 1	o -	e 279cba528d1e
 tests/fail/modules_unknown_types/main.kl	s 1	o -	e 419b3dfd643f
 tests/fail/modules_unknown_types/shapes.kl	s 1	o -	e 223dd07df290
-tests/fail/modules_unreadable/main.kl	s 0	o 95119ea209d1	e -
-tests/fail/modules_unreadable/text.kl	s 1	o -	e 40196e657a2b
+tests/fail/modules_unreadable/main.kl	s 0	o 7e7d4c0971a2	e -
+tests/fail/modules_unreadable/text.kl	s 1	o -	e d9eb29bdd586
 tests/fail/moves.kl	s 0	o 0c1e1586c05e	e -
 tests/fail/multiple_errors.kl	s 1	o -	e 386921817f14
 tests/fail/nest_match_arm_deep.kl	s 1	o -	e 9f93733195f5
@@ -1758,7 +1764,7 @@ tests/fail/sh5m_self_loop_synth_change_closures_generic.kl	s 1	o -	e 856cb85996e
 tests/fail/sh5m_store_view_field_string_equality.kl	s 1	o -	e d0408d3e1958
 tests/fail/sh5m_store_view_global_param_atomic_bool.kl	s 1	o -	e 59a799ad3080
 tests/fail/sh5m_store_view_push_param_atomic_bool.kl	s 1	o -	e 51677b8b9839
-tests/fail/sh5m_two_writable_args_gtraits_index_append.kl	s 1	o -	e 40196e657a2b
+tests/fail/sh5m_two_writable_args_gtraits_index_append.kl	s 1	o -	e b36a454d1319
 tests/fail/sh5m_two_writable_args_lifetimes_xpart_w09_swap_fields.kl	s 1	o -	e 5a91315ac748
 tests/fail/sh5m_two_writable_args_lt1p_k01_writable_copy_cross_param.kl	s 1	o -	e 22461b7dce78
 tests/fail/sh5m_two_writable_args_traits_review_b_print_view.kl	s 1	o -	e 553910c98eb0
@@ -1816,6 +1822,7 @@ tests/fail/string_methods_handler.kl	s 0	o e5b376e8ef05	e -
 tests/fail/string_methods_loans.kl	s 0	o 2e26267ebf8e	e -
 tests/fail/struct_errors.kl	s 0	o aa882d430480	e -
 tests/fail/syntax_errors.kl	s 1	o -	e 41e550dfdc8c
+tests/fail/take_views.kl	s 0	o 5a6039abf2c1	e -
 tests/fail/task_critical.kl	s 1	o -	e 2d05a74d6876
 tests/fail/task_critical_calls.kl	s 1	o -	e 8d6a5b44c359
 tests/fail/task_critical_handler.kl	s 0	o 3b248a5c8237	e -
@@ -1887,6 +1894,9 @@ tests/fail/tuplehole_hiding.kl	s 0	o 9473f161eb85	e -
 tests/fail/tuplehole_literal.kl	s 1	o -	e 5a9935a69d5a
 tests/fail/tuplehole_review.kl	s 0	o c37c272d87cb	e -
 tests/fail/tuplehole_swap.kl	s 0	o 47552d2322f6	e -
+tests/fail/type_fn_args.kl	s 0	o 08c7517e3325	e -
+tests/fail/type_fn_args_says.kl	s 1	o -	e 49999fa60ef8
+tests/fail/type_fn_bounds.kl	s 1	o -	e dbb31fc4188d
 tests/fail/type_mismatch.kl	s 1	o -	e 177924203932
 tests/fail/uart_linux.kl	s 0	o d7acebc8bf9a	e -
 tests/fail/unicode_positions.kl	s 1	o -	e befdb71c636a
@@ -1943,7 +1953,7 @@ tests/fail/vareview_core_va32c.kl	s 1	o -	e 55f7a9912fd1
 tests/fail/vareview_core_va32e.kl	s 1	o -	e 58284307f37a
 tests/fail/vareview_core_va34a.kl	s 0	o 75cf6283dcd4	e -
 tests/fail/vareview_core_va34d.kl	s 1	o -	e 72292e6d001e
-tests/fail/vareview_core_va34e.kl	s 1	o -	e 40196e657a2b
+tests/fail/vareview_core_va34e.kl	s 1	o -	e f51935754fc5
 tests/fail/vareview_core_va34f.kl	s 1	o -	e 9e107f7fab13
 tests/fail/vareview_core_va34g.kl	s 1	o -	e 1f112c76b8ef
 tests/fail/vareview_core_va34h.kl	s 1	o -	e b93b83227297
@@ -2297,7 +2307,7 @@ tests/fmt/7bf4f1d85c11c39d.kl	s 1	o -	e 95bac4ceebdf
 tests/fmt/7d38954b4186ce73.kl	s 1	o -	e a532c303b2b5
 tests/fmt/7df02b438a054661.kl	s 1	o -	e a0fd3b6e1ce1
 tests/fmt/7e7a448b4d411c62.kl	s 1	o -	e 9fbde2defdc4
-tests/fmt/7f24e0bf430587bf.kl	s 1	o -	e 40196e657a2b
+tests/fmt/7f24e0bf430587bf.kl	s 1	o -	e 23c14388c2c6
 tests/fmt/80346db4865f30e2.kl	s 1	o -	e 0c28fc079a22
 tests/fmt/81ad5956cefb7dd4.kl	s 1	o -	e 52f69b17ae41
 tests/fmt/838a833659b41eb4.kl	s 0	o 097450a8e8cd	e -
@@ -2689,6 +2699,11 @@ tests/lsp/lint/varself/prog.kl	s 1	o -	e 2060205feb44
 tests/lsp/methods/geo.kl	s 1	o -	e b66072cc6ef8
 tests/lsp/methods/main.kl	s 1	o -	e fb883f00c368
 tests/lsp/mock/main.kl	s 1	o -	e b80f0b11715c
+tests/lsp/modren/geo/shapes.kl	s 1	o -	e 43ba59f9e5f4
+tests/lsp/modren/geo/shapes_area.kl	s 1	o -	e da46107b43a5
+tests/lsp/modren/lamp.kl	s 1	o -	e 187e79140647
+tests/lsp/modren/main.kl	s 0	o f588a4ced37b	e -
+tests/lsp/modren/util.kl	s 1	o -	e c0a7b2645366
 tests/lsp/mods/faulty.kl	s 0	o 576d34f502ab	e -
 tests/lsp/mods/lights.kl	s 0	o 4a157374c21d	e -
 tests/lsp/mods/main.kl	s 1	o -	e a4c2e62534c3
@@ -2920,7 +2935,7 @@ tests/run/dyn_panic_insert.kl	s 0	o 0ea7795ee2f9	e -
 tests/run/dyn_panic_negative.kl	s 1	o -	e 7ebacd73f66c
 tests/run/dyn_panic_remove.kl	s 1	o -	e 00d5f02ee3a6
 tests/run/dyn_panic_swap_remove.kl	s 1	o -	e 3f34992a66bf
-tests/run/dyn_print.kl	s 1	o -	e 40196e657a2b
+tests/run/dyn_print.kl	s 1	o -	e d2d04ddce0f8
 tests/run/dyn_print_nested.kl	s 1	o -	e 6c88b8c23b31
 tests/run/dyn_reserve.kl	s 0	o fcb157f89c6e	e -
 tests/run/dyn_shadow.kl	s 1	o -	e 7cb6d046f2e2
@@ -3558,7 +3573,7 @@ tests/run/negative_index_panic.kl	s 1	o -	e 9efc2c8701f7
 tests/run/nest_match_arm_500.kl	s 1	o -	e a7777509ecb1
 tests/run/nest_match_arm_blocks_509.kl	s 0	o e433f617e5ae	e -
 tests/run/nest_match_arm_ifs_509.kl	s 1	o -	e 3f420887ac88
-tests/run/nest_match_arm_loops_170.kl	s 1	o -	e 8bd3bd2529c3
+tests/run/nest_match_arm_loops_170.kl	s 1	o -	e deebae695637
 tests/run/nested_loops.kl	s 1	o -	e f38e8b67a63f
 tests/run/nested_owners.kl	s 1	o -	e f241decaa9d9
 tests/run/nested_patterns.kl	s 1	o -	e 72dc93e0f2b0
@@ -3742,7 +3757,7 @@ tests/run/traits_review_a_zero_padding.kl	s 1	o -	e b0cd702550df
 tests/run/traits_review_b_append.kl	s 1	o -	e 298659418919
 tests/run/traits_review_b_calls.kl	s 0	o b96bec9c1837	e -
 tests/run/traits_review_b_checked_panic.kl	s 1	o -	e 8291a724bbfd
-tests/run/traits_review_b_checked_unwrap.kl	s 1	o -	e 40196e657a2b
+tests/run/traits_review_b_checked_unwrap.kl	s 1	o -	e 4d4bdb82bcc0
 tests/run/traits_review_b_clone_copy.kl	s 1	o -	e defe425dbfbe
 tests/run/traits_review_b_cmp.kl	s 1	o -	e e4993b560b2f
 tests/run/traits_review_b_formatter.kl	s 1	o -	e edbf7eec84c3
@@ -3940,7 +3955,7 @@ tests/run/viewstructs_lexer_q01.kl	s 1	o -	e 62f06910d7b0
 tests/run/viewstructs_lexer_q02.kl	s 0	o d3462e34c9c8	e -
 tests/run/viewstructs_mark_q48.kl	s 1	o -	e 3c79df8bc208
 tests/run/viewstructs_mixed_iter.kl	s 0	o 40e64ba4719b	e -
-tests/run/viewstructs_mixed_q15.kl	s 1	o -	e 40196e657a2b
+tests/run/viewstructs_mixed_q15.kl	s 1	o -	e c21dca038efd
 tests/run/viewstructs_nested_q41.kl	s 1	o -	e 5859739ef0f9
 tests/run/viewstructs_owning_byvalue.kl	s 0	o 530b80d4ca87	e -
 tests/run/viewstructs_owning_q14.kl	s 0	o b1c26f74abc9	e -
@@ -3955,7 +3970,7 @@ tests/run/viewstructs_sh5c_literal_class.kl	s 1	o -	e d727b8a0f0f4
 tests/run/viewstructs_skip_pair.kl	s 1	o -	e b7c1a3aeef82
 tests/run/viewstructs_static_inside_q47.kl	s 1	o -	e b91187ff0841
 tests/run/viewstructs_static_q08.kl	s 0	o 02b05e1b9bfe	e -
-tests/run/viewstructs_storage_q07.kl	s 1	o -	e 40196e657a2b
+tests/run/viewstructs_storage_q07.kl	s 1	o -	e 00de285902cc
 tests/run/viewstructs_storage_q18.kl	s 0	o 8a70ff4337f3	e -
 tests/run/viewstructs_storage_q20.kl	s 1	o -	e ff1e752e4f98
 tests/run/viewstructs_take_field.kl	s 0	o ea9bf9792c46	e -

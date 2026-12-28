@@ -1221,6 +1221,63 @@ tree| out/mock.html file 644 n1 a91d7fe5e49b862f
 tree| out/mock.kl.html file 644 n1 c1ab07b6f683343f
 tree| prog/main.kl file 644 n1 a97a7cb9fad306bb
 
+== doc tests/lsp/modren/main.kl
+status 0
+out| klc doc: wrote out (4 modules, 5 items, 11 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 f6178abe7940c411
+tree| out/geo.shapes.html file 644 n1 d450b4df47fa9ad8
+tree| out/geo.shapes.kl.html file 644 n1 ad9f108bfdd61634
+tree| out/geo.shapes.shapes_area.kl.html file 644 n1 bce4b8e738cf473d
+tree| out/index.html file 644 n1 ba0966cdc9d962d1
+tree| out/lamp.html file 644 n1 a1e21422f8db28a5
+tree| out/lamp.kl.html file 644 n1 8a3cc204f8f36986
+tree| out/main.html file 644 n1 f8171adea3bf1459
+tree| out/main.kl.html file 644 n1 a4b5762ec1f6cf64
+tree| out/util.html file 644 n1 d28f14d8567153f8
+tree| out/util.kl.html file 644 n1 c36ef7970a883700
+tree| prog/geo dir 755
+tree| prog/lamp.kl file 644 n1 6a97848f58396829
+tree| prog/main.kl file 644 n1 0109a42b1e8f2de5
+tree| prog/util.kl file 644 n1 111a30843831b70f
+tree| prog/geo/shapes.kl file 644 n1 137dd5944c559bb2
+tree| prog/geo/shapes_area.kl file 644 n1 a539be9f275810b0
+
+== doc tests/lsp/modren/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 6b64d83bb0cab7df
+tree| prog dir 755
+tree| prog/geo dir 755
+tree| prog/lamp.kl file 644 n1 6a97848f58396829
+tree| prog/main.kl file 644 n1 0109a42b1e8f2de5
+tree| prog/util.kl file 644 n1 111a30843831b70f
+tree| prog/geo/shapes.kl file 644 n1 137dd5944c559bb2
+tree| prog/geo/shapes_area.kl file 644 n1 a539be9f275810b0
+
+== doc tests/lsp/modren/main.kl --private
+status 0
+out| klc doc: wrote out (4 modules, 9 items, 11 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 d3fa94b064b44058
+tree| out/geo.shapes.html file 644 n1 275e8f1e7fe649e8
+tree| out/geo.shapes.kl.html file 644 n1 370578d8c7c432c1
+tree| out/geo.shapes.shapes_area.kl.html file 644 n1 2c20abcbf2b76677
+tree| out/index.html file 644 n1 1ea0aa89269ca8f9
+tree| out/lamp.html file 644 n1 37308dbbe9adf89b
+tree| out/lamp.kl.html file 644 n1 e61c4348ecb463c9
+tree| out/main.html file 644 n1 a27c13acf426d177
+tree| out/main.kl.html file 644 n1 3cc227b715c5142d
+tree| out/util.html file 644 n1 10a6b360c3d9ca58
+tree| out/util.kl.html file 644 n1 1cb5bdcea340bded
+tree| prog/geo dir 755
+tree| prog/lamp.kl file 644 n1 6a97848f58396829
+tree| prog/main.kl file 644 n1 0109a42b1e8f2de5
+tree| prog/util.kl file 644 n1 111a30843831b70f
+tree| prog/geo/shapes.kl file 644 n1 137dd5944c559bb2
+tree| prog/geo/shapes_area.kl file 644 n1 a539be9f275810b0
+
 == doc tests/lsp/mods/main.kl
 status 0
 out| klc doc: wrote out (3 modules, 17 items, 8 files); open out/index.html

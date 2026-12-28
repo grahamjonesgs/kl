@@ -872,7 +872,7 @@ exit 0
 == run guide/guide-21-reference-L1317.kl
 exit 0
 
-== run guide/guide-22-editing-and-debugging-L550.kl
+== run guide/guide-22-editing-and-debugging-L567.kl
 exit 0
 
 == run guide/guide-appendix-lifetimes-L106.kl
@@ -906,4 +906,58 @@ exit 0
 exit 0
 
 == run guide/guide-appendix-lifetimes-L709.kl
+exit 0
+
+== run guide/guide-short-L133.kl
+exit 0
+
+== run guide/guide-short-L154.kl
+exit 0
+
+== run guide/guide-short-L223.kl
+exit 0
+
+== run guide/guide-short-L245.kl
+exit 0
+
+== run guide/guide-short-L281.kl
+exit 0
+
+== run guide/guide-short-L378.kl
+exit 0
+
+== run guide/guide-short-L39.kl
+exit 0
+
+== run guide/guide-short-L412.kl
+exit 0
+
+== run guide/guide-short-L447.kl
+exit 0
+
+== run guide/guide-short-L488.kl
+exit 0
+
+== run guide/guide-short-L538.kl
+exit 0
+
+== run guide/guide-short-L760.kl
+exit 0
+
+== run guide/guide-short-L777.kl
+exit 0
+
+== run guide/guide-short-L801.kl
+exit 0
+
+== run guide/guide-short-L83.kl
+exit 0
+
+== run guide/guide-short-L833.kl
+exit 0
+
+== run guide/guide-short-L889.kl
+exit 0
+
+== run guide/guide-short-L936.kl
 exit 0

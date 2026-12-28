@@ -219,7 +219,7 @@ tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 03 --stdin
 status 1
-err| klc fmt: standard input isn't UTF-8 text
+err| klc fmt: <stdin>:1:1: invalid UTF-8 (byte 0xff)
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68
@@ -253,7 +253,7 @@ tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
 
 == fmt fmt_cli 03 --stdin (merged)
 status 1
-out| klc fmt: standard input isn't UTF-8 text
+out| klc fmt: <stdin>:1:1: invalid UTF-8 (byte 0xff)
 tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
 tree| .hidden dir 755
 tree| a.kl file 640 n1 9dcbfadc3df1ba68

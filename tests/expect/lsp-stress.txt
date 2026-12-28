@@ -11,7 +11,10 @@ read 299996 9984cccfe63a117d
 
 == stress close after 67108864 bytes
 status 1
-read 5857696 e0b54039c22af562
+msg 2375060 1fc8612bebc72f8c
+msg 3481787 ec65f55256e6274b
+msg 4714580 883f381cf4b25ab5
+msg 772 8488ea464da54cf7
 
 == stress rename cancelled
 status 1

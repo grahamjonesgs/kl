@@ -37,6 +37,18 @@ out| ok    blinks_while_sw0_is_up
 out| ok    sw1_says_hello
 out| 2 passed, 0 failed
 
+== test guide/guide-short-L1041.kl
+status 0
+out| ok    blinks_only_while_the_switch_is_up
+out| 1 passed, 0 failed
+
+== test guide/guide-short-L977.kl
+status 0
+out| ok    a_clean_press_counts_once
+out| ok    bouncing_counts_once
+out| ok    a_short_glitch_counts_nothing
+out| 3 passed, 0 failed
+
 == test lib/ascii.kl
 status 0
 out| ok    classes

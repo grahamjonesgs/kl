@@ -1254,7 +1254,7 @@ err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
 err| 1 error found
 
-== fmt docs/guide/22-editing-and-debugging.md:550
+== fmt docs/guide/22-editing-and-debugging.md:567
 same
 
 == fmt docs/guide/appendix-lifetimes.md:106
@@ -1335,6 +1335,90 @@ err| 1 error found
 same
 
 == fmt docs/guide/appendix-lifetimes.md:83
+same
+
+== fmt docs/guide/short.md:1041
+same
+
+== fmt docs/guide/short.md:133
+same
+
+== fmt docs/guide/short.md:154
+same
+
+== fmt docs/guide/short.md:177
+same
+
+== fmt docs/guide/short.md:190
+same
+
+== fmt docs/guide/short.md:207
+same
+
+== fmt docs/guide/short.md:223
+same
+
+== fmt docs/guide/short.md:245
+same
+
+== fmt docs/guide/short.md:281
+same
+
+== fmt docs/guide/short.md:329
+same
+
+== fmt docs/guide/short.md:354
+same
+
+== fmt docs/guide/short.md:378
+same
+
+== fmt docs/guide/short.md:39
+same
+
+== fmt docs/guide/short.md:412
+same
+
+== fmt docs/guide/short.md:447
+same
+
+== fmt docs/guide/short.md:488
+same
+
+== fmt docs/guide/short.md:538
+same
+
+== fmt docs/guide/short.md:61
+same
+
+== fmt docs/guide/short.md:650
+same
+
+== fmt docs/guide/short.md:760
+same
+
+== fmt docs/guide/short.md:777
+same
+
+== fmt docs/guide/short.md:801
+same
+
+== fmt docs/guide/short.md:83
+same
+
+== fmt docs/guide/short.md:833
+same
+
+== fmt docs/guide/short.md:889
+same
+
+== fmt docs/guide/short.md:919
+same
+
+== fmt docs/guide/short.md:936
+same
+
+== fmt docs/guide/short.md:977
 same
 
 == fmt examples/atomic_ticks.kl
@@ -1635,6 +1719,9 @@ same
 same
 
 == fmt klk/lsp_rename.kl
+same
+
+== fmt klk/lsp_rename_mod.kl
 same
 
 == fmt klk/lsp_server.kl
@@ -3424,10 +3511,19 @@ same
 == fmt tests/fail/generics_views.kl
 same
 
+== fmt tests/fail/getter_fn_pointers.kl
+same
+
 == fmt tests/fail/getters/geo.kl
 same
 
 == fmt tests/fail/getters/main.kl
+same
+
+== fmt tests/fail/getters_generic/main.kl
+same
+
+== fmt tests/fail/getters_generic/shape.kl
 same
 
 == fmt tests/fail/global_errors.kl
@@ -3676,6 +3772,21 @@ same
 same
 
 == fmt tests/fail/held_unknown_no_loan.kl
+same
+
+== fmt tests/fail/hidden_controls.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:7:5: error: unexpected character `\u{200f}`
+err| 7 |     \u{200f}
+err|   |     ^^^^^^^^
+err| <stdin>:13:13: error: character literal must be one byte (ASCII)
+err| 13 |     let c = '\u{202e}';
+err|    |             ^^^^^^^^^
+err|   = help: text holds it as its UTF-8 bytes: `"\u{202e}"`, or `append(&s, "\u{202e}")` to add it to a String
+err| 2 errors found
+
+== fmt tests/fail/hidden_controls_devices.kl
 same
 
 == fmt tests/fail/hide_cycle.kl
@@ -6176,6 +6287,312 @@ same
 == fmt tests/fail/main_result_view.kl
 same
 
+== fmt tests/fail/many_errors.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:4:5: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:4:7: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:4:9: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:4:11: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:4:13: error: unexpected character ```
+err| 4 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:5:5: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:5:7: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:5:9: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:5:11: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:5:13: error: unexpected character ```
+err| 5 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:6:5: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:6:7: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:6:9: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:6:11: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:6:13: error: unexpected character ```
+err| 6 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:7:5: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:7:7: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:7:9: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:7:11: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:7:13: error: unexpected character ```
+err| 7 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:8:5: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:8:7: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:8:9: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:8:11: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:8:13: error: unexpected character ```
+err| 8 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:9:5: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |     ^
+err| <stdin>:9:7: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |       ^
+err| <stdin>:9:9: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |         ^
+err| <stdin>:9:11: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |           ^
+err| <stdin>:9:13: error: unexpected character ```
+err| 9 |     ` ` ` ` `
+err|   |             ^
+err| <stdin>:10:5: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:10:7: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:10:9: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:10:11: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:10:13: error: unexpected character ```
+err| 10 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:11:5: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:11:7: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:11:9: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:11:11: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:11:13: error: unexpected character ```
+err| 11 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:12:5: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:12:7: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:12:9: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:12:11: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:12:13: error: unexpected character ```
+err| 12 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:13:5: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:13:7: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:13:9: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:13:11: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:13:13: error: unexpected character ```
+err| 13 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:14:5: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:14:7: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:14:9: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:14:11: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:14:13: error: unexpected character ```
+err| 14 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:15:5: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:15:7: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:15:9: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:15:11: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:15:13: error: unexpected character ```
+err| 15 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:16:5: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:16:7: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:16:9: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:16:11: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:16:13: error: unexpected character ```
+err| 16 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:17:5: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:17:7: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:17:9: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:17:11: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:17:13: error: unexpected character ```
+err| 17 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:18:5: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:18:7: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:18:9: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:18:11: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:18:13: error: unexpected character ```
+err| 18 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:19:5: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:19:7: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:19:9: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:19:11: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:19:13: error: unexpected character ```
+err| 19 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:20:5: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:20:7: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:20:9: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:20:11: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:20:13: error: unexpected character ```
+err| 20 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:21:5: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:21:7: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:21:9: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:21:11: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:21:13: error: unexpected character ```
+err| 21 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:22:5: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:22:7: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:22:9: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:22:11: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:22:13: error: unexpected character ```
+err| 22 |     ` ` ` ` `
+err|    |             ^
+err| <stdin>:23:5: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |     ^
+err| <stdin>:23:7: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |       ^
+err| <stdin>:23:9: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |         ^
+err| <stdin>:23:11: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |           ^
+err| <stdin>:23:13: error: unexpected character ```
+err| 23 |     ` ` ` ` `
+err|    |             ^
+err| ... and 30 more errors, not shown
+err| 130 errors found
+
 == fmt tests/fail/match_errors.kl
 same
 
@@ -6465,7 +6882,7 @@ same
 
 == fmt tests/fail/modules_unreadable/text.kl
 status 1
-err| klc fmt: standard input isn't UTF-8 text
+err| klc fmt: <stdin>:1:7: invalid UTF-8 (byte 0xe9)
 
 == fmt tests/fail/moves.kl
 same
@@ -7725,6 +8142,9 @@ err| 8 | fn other( {
 err|   |           ^
 err| 3 errors found
 
+== fmt tests/fail/take_views.kl
+same
+
 == fmt tests/fail/task_critical.kl
 same
 
@@ -7993,6 +8413,15 @@ same
 same
 
 == fmt tests/fail/tuplehole_swap.kl
+same
+
+== fmt tests/fail/type_fn_args.kl
+same
+
+== fmt tests/fail/type_fn_args_says.kl
+same
+
+== fmt tests/fail/type_fn_bounds.kl
 same
 
 == fmt tests/fail/type_mismatch.kl
@@ -9761,6 +10190,21 @@ same
 same
 
 == fmt tests/lsp/mock/main.kl
+same
+
+== fmt tests/lsp/modren/geo/shapes.kl
+same
+
+== fmt tests/lsp/modren/geo/shapes_area.kl
+same
+
+== fmt tests/lsp/modren/lamp.kl
+same
+
+== fmt tests/lsp/modren/main.kl
+same
+
+== fmt tests/lsp/modren/util.kl
 same
 
 == fmt tests/lsp/mods/faulty.kl

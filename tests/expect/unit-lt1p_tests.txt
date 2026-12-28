@@ -1483,7 +1483,7 @@ status 1
 err| ld545_nested_refused.1.kl:1:22: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
 err| 1 | fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }
 err|   |                      ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
 err| 1 error found
 sh5| verdicts call_only []

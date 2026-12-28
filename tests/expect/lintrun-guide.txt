@@ -830,7 +830,7 @@ unchanged
 == lintrun guide/guide-21-reference-L1317.kl
 unchanged
 
-== lintrun guide/guide-22-editing-and-debugging-L550.kl
+== lintrun guide/guide-22-editing-and-debugging-L567.kl
 unchanged
 
 == lintrun guide/guide-appendix-lifetimes-L106.kl
@@ -865,4 +865,58 @@ unchanged
 unchanged
 
 == lintrun guide/guide-appendix-lifetimes-L709.kl
+unchanged
+
+== lintrun guide/guide-short-L133.kl
+unchanged
+
+== lintrun guide/guide-short-L154.kl
+unchanged
+
+== lintrun guide/guide-short-L223.kl
+unchanged
+
+== lintrun guide/guide-short-L245.kl
+unchanged
+
+== lintrun guide/guide-short-L281.kl
+unchanged
+
+== lintrun guide/guide-short-L378.kl
+unchanged
+
+== lintrun guide/guide-short-L39.kl
+unchanged
+
+== lintrun guide/guide-short-L412.kl
+unchanged
+
+== lintrun guide/guide-short-L447.kl
+unchanged
+
+== lintrun guide/guide-short-L488.kl
+unchanged
+
+== lintrun guide/guide-short-L538.kl
+unchanged
+
+== lintrun guide/guide-short-L760.kl
+unchanged
+
+== lintrun guide/guide-short-L777.kl
+unchanged
+
+== lintrun guide/guide-short-L801.kl
+unchanged
+
+== lintrun guide/guide-short-L83.kl
+unchanged
+
+== lintrun guide/guide-short-L833.kl
+unchanged
+
+== lintrun guide/guide-short-L889.kl
+unchanged
+
+== lintrun guide/guide-short-L936.kl
 unchanged

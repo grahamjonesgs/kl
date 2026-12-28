@@ -3437,6 +3437,26 @@ ir 5be53d39b920fdef
 status 0
 ir 205e7856a19bb893
 
+== build tests/lsp/modren/main.kl klausscpu-linux
+status 1
+err| tests/lsp/modren/main.kl:18:5: error: `Lamp.status` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |     Lamp.status.ready = false;
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/lsp/modren/lamp.kl:8:5: error: `Lamp.level` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 8 |     Lamp.level = n;
+err|   |     ^^^^^^^^^^
+err| 2 errors found
+
+== build tests/lsp/modren/main.kl klausscpu-none
+status 0
+ir 8e03769aa762a83a
+
+== build tests/lsp/modren/main.kl x86_64-linux
+status 0
+ir 534f3a443ca868c6
+
 == build tests/lsp/mods/main.kl klausscpu-linux
 status 0
 ir 84db535c9f7e74b9
@@ -4361,12 +4381,12 @@ err|   = note: every lifetime a signature uses is declared in its `<..>`, before
 err| tests/lsp/sites/kf16_lifetimes.kl:27:13: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 27 | fn stat<'a: 'static>(x: str<'a>) -> str<'static> {
 err|    |             ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| tests/lsp/sites/kf16_lifetimes.kl:31:14: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 31 | fn stat2<'b: 'static, T>(x: str<'b>, t: T) -> str<'static> {
 err|    |              ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| tests/lsp/sites/kf16_lifetimes.kl:35:9: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
 err| 35 | fn lone<'static>(x: i64) -> i64 {
@@ -4386,7 +4406,7 @@ err|   = note: a lifetime is written in a signature or a declaration; in a body 
 err| tests/lsp/sites/kf16b_commas.kl:16:10: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
 err| 16 | fn s<'a: 'static,>(x: str<'a>) -> str<'static> {
 err|    |          ^^^^^^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
 err| tests/lsp/sites/kf16b_commas.kl:20:5: error: `<>` declares no type parameters
 err| 20 | fn e<'static,>(x: i64) -> i64 {

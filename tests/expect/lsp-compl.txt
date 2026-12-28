@@ -380,6 +380,12 @@ msgs 8 be65adcc3d08cd71
 blk 0 be65adcc3d08
 tree 0 e3b0c44298fc1c14
 
+== compl split_tests_fail_type_fn_bounds.kl
+status 0
+msgs 8 40c4c3bf9c534f39
+blk 0 40c4c3bf9c53
+tree 0 e3b0c44298fc1c14
+
 == compl split_tests_fail_vareview_core_gov2.kl
 status 0
 msgs 8 4afcff5c91b07b41
@@ -780,6 +786,12 @@ tree 0 e3b0c44298fc1c14
 status 0
 msgs 41 df3c79087506af90
 blk 0 7b04c3c1cd88 53add00ea009 1823e0cf92cb
+tree 0 e3b0c44298fc1c14
+
+== compl uniastral_tests_fail_hidden_controls_devices.kl
+status 0
+msgs 26 b09da14aab108640
+blk 0 3def1e6e0037 2300bbe94d10
 tree 0 e3b0c44298fc1c14
 
 == compl uniastral_tests_fail_lifetimes_two_e04_ctor_two_candidates.kl
@@ -1924,8 +1936,8 @@ tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_fail_lifetimes_not_yet.kl
 status 0
-msgs 19 bccab6b7818c3fa0
-blk 0 fafcf4aa37d0 69488a73843f
+msgs 19 40ca1b014e3e9e4c
+blk 0 a61e22044347 c3a44b2d88c3
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_fail_lifetimes_static_arg.kl
@@ -2260,8 +2272,8 @@ tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_lsp_sites_kf16_lifetimes.kl
 status 0
-msgs 25 c93f8c0cb7db70d1
-blk 0 36407c5215c3 4528afb405c6
+msgs 25 d3eb4204e9620959
+blk 0 0bb21ba1d09f 82a37d08a7b0
 tree 0 e3b0c44298fc1c14
 
 == compl uninoeol_tests_run_bools.kl

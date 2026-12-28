@@ -909,7 +909,7 @@ status 0
 == lint guide/guide-21-reference-L1317.kl
 status 0
 
-== lint guide/guide-22-editing-and-debugging-L550.kl
+== lint guide/guide-22-editing-and-debugging-L567.kl
 status 0
 
 == lint guide/guide-appendix-lifetimes-L106.kl
@@ -943,4 +943,67 @@ status 0
 status 0
 
 == lint guide/guide-appendix-lifetimes-L709.kl
+status 0
+
+== lint guide/guide-short-L1041.kl
+status 0
+
+== lint guide/guide-short-L133.kl
+status 0
+
+== lint guide/guide-short-L154.kl
+status 0
+
+== lint guide/guide-short-L223.kl
+status 0
+
+== lint guide/guide-short-L245.kl
+status 0
+
+== lint guide/guide-short-L281.kl
+status 0
+
+== lint guide/guide-short-L378.kl
+status 0
+
+== lint guide/guide-short-L39.kl
+status 0
+
+== lint guide/guide-short-L412.kl
+status 0
+
+== lint guide/guide-short-L447.kl
+status 0
+
+== lint guide/guide-short-L488.kl
+status 0
+
+== lint guide/guide-short-L538.kl
+status 0
+
+== lint guide/guide-short-L650.kl
+status 0
+
+== lint guide/guide-short-L760.kl
+status 0
+
+== lint guide/guide-short-L777.kl
+status 0
+
+== lint guide/guide-short-L801.kl
+status 0
+
+== lint guide/guide-short-L83.kl
+status 0
+
+== lint guide/guide-short-L833.kl
+status 0
+
+== lint guide/guide-short-L889.kl
+status 0
+
+== lint guide/guide-short-L936.kl
+status 0
+
+== lint guide/guide-short-L977.kl
 status 0

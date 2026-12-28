@@ -742,7 +742,7 @@ status 1
 err| positions.1.kl:7:52: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 7 | fn maybe<'a>(r: Rest<'a>) -> Option<box dyn Show + 'a> { None }
 err|   |                                                    ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
 sh5| verdicts call_only []
 sh5| verdicts result_only []
@@ -817,7 +817,7 @@ status 1
 err| positions.3.kl:7:45: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
 err| 7 | fn run<'a, T: Show>(x: T, b: box dyn Show + 'a) -> i64 { b.show() }
 err|   |                                             ^^
-err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
 sh5| verdicts call_only []
 sh5| verdicts result_only []

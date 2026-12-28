@@ -1923,69 +1923,69 @@ err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:1,analysis:13
 status 0
-msgs 134 1eb01d8f3f92f6cc
-blk 0 0a54f389867b ef2c12dc6fbd c1eaa346b2e3 419a57ba9922 f737a3b6b7ce abbe9e59a3a0 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 319c5015810e5ddd
+blk 0 0a54f389867b ef2c12dc6fbd c1eaa346b2e3 419a57ba9922 aa71b109b5ec abbe9e59a3a0 c4d9b9b25ada 4a87a2ea54aa
 blk 8 442a88913f31
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:13
 status 0
-msgs 134 f1889d8d01d4a0da
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 4d16b3ec2ebe74c4
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 442a88913f31
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:3
 status 0
-msgs 134 6e4a68edaa5b5708
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 b61b395206ea 4a87a2ea54aa
+msgs 134 78c877ba85c8bbc2
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 b61b395206ea 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6
 status 0
-msgs 134 433df0d71b0679ea
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 174993762cdf
+msgs 134 558c65ebf17b0e8f
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 174993762cdf
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,analysis:7
 status 0
-msgs 134 433df0d71b0679ea
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 174993762cdf
+msgs 134 558c65ebf17b0e8f
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 174993762cdf
 blk 8 3edcd0655df4
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,probe:11
 status 0
-msgs 134 3d0907329b640fdc
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 7058f5e75f97
+msgs 134 7b22f918cdbf46dd
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 7058f5e75f97
 blk 8 3edcd0655df4
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,request:textDocument/definition:17
 status 0
-msgs 134 7d46fa6063138bbc
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada ffe3e53678cb
+msgs 134 934e512ba5b7dc0e
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada ffe3e53678cb
 blk 8 3edcd0655df4
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:6,request:textDocument/hover:17
 status 0
-msgs 134 7a020f403257330b
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 174993762cdf
+msgs 134 56bd4a7a25dae543
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 174993762cdf
 blk 8 52f6191928d0
 err| <panic>
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | analysis:9
 status 0
-msgs 134 fb01e9c7202aa14c
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada c2698c530738
+msgs 134 548fe8c06460ec3e
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada c2698c530738
 blk 8 3edcd0655df4
 err| <panic>
 
@@ -2006,35 +2006,35 @@ same-as base
 
 == batch gen tests/fail/lt2_f_orphan5.kl | base
 status 0
-msgs 134 e28b6e37c86b1e2f
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 5bd901a5a3ee830f
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:1
 status 0
-msgs 134 e28b6e37c86b1e2f
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 5bd901a5a3ee830f
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:11
 status 0
-msgs 134 c1477d24fbe7c68e
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 72b45dc1f551
+msgs 134 368b4d0d2f09e146
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 72b45dc1f551
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6
 status 0
-msgs 134 e28b6e37c86b1e2f
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 5bd901a5a3ee830f
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | probe:6,probe:7
 status 0
-msgs 134 4d920cbb29af01f8
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 46ee55437132 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 5027a1fcae7f8b9b
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e cbdea6ce0aa2 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 err| <panic>
@@ -2047,57 +2047,57 @@ same-as base
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/definition:17
 status 0
-msgs 134 e8f8bb356e37e0da
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 7791248331cf
+msgs 134 b1ec7c99c250d567
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 7791248331cf
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/definition:9
 status 0
-msgs 134 38a0ca60b8a83016
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e a206bca8aaff 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 2c136fc510a70782
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 0ca0d859b9c4 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/hover:17
 status 0
-msgs 134 5b8143a76779ca0e
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 bdf2df639d4d76a0
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 52f6191928d0
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | request:textDocument/hover:9
 status 0
-msgs 134 559a15c39b51742c
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 0f4a66fc177f 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 44fd422b2ccc2ac4
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e d4a7a56755f1 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/definition:17
 status 0
-msgs 134 e8f8bb356e37e0da
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 7791248331cf
+msgs 134 b1ec7c99c250d567
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 7791248331cf
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/definition:9
 status 0
-msgs 134 38a0ca60b8a83016
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e a206bca8aaff 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 2c136fc510a70782
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 0ca0d859b9c4 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/hover:17
 status 0
-msgs 134 5b8143a76779ca0e
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 90ebf3e6f8e9 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 bdf2df639d4d76a0
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 5d589691d233 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 52f6191928d0
 err| <panic>
 
 == batch gen tests/fail/lt2_f_orphan5.kl | write:textDocument/hover:9
 status 0
-msgs 134 559a15c39b51742c
-blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e 0f4a66fc177f 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
+msgs 134 44fd422b2ccc2ac4
+blk 0 9ad29442df25 f8c294ec3fab 8bfda71c046c 86f93b69685e d4a7a56755f1 0f17610a7769 c4d9b9b25ada 4a87a2ea54aa
 blk 8 3edcd0655df4
 err| <panic>
 
