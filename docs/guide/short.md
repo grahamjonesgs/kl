@@ -647,7 +647,7 @@ klausscc -i counter.elf --emulate --switches 0x0001
 
 Switch 0 is on from the start, so it counts one press:
 
-```kl targets=baremetal switches=0x0001 max-instructions=100000000
+```kl targets=baremetal switches=0x0001
 use board;
 use display;
 
@@ -709,10 +709,9 @@ count: 1
 quiet: stopping at 1
 ```
 
-(That is the same program as step 2 with the comments left out.) The emulator
-runs for a while here, because three seconds of the board's time are millions
-of instructions. Its limit is 50 million unless you raise it with
-`--max-instructions`.
+(That is the same program as step 2 with the comments left out.) Waiting
+costs the emulator almost nothing: it skips the three quiet seconds, so this
+ends at once.
 
 **On the board, under Linux.** Build for the default target, copy it over and
 run it as `root`, because only root may touch the registers:
@@ -736,10 +735,11 @@ klausscc -i counter.elf -s -m
 This **replaces Linux until the next boot**. Your program now has the whole
 board.
 
-A Mac works like the PC, with the mock. The differences between Linux and
-bare metal are small for programs like these. Under Linux only the LEDs,
-switches, displays, colour LEDs and clock can be used. Bare metal has every
-register.
+A Mac works like the PC, with the mock, except that it has no tasks yet.
+
+The differences between Linux and bare metal are small for programs like these.
+Under Linux only the LEDs, switches, displays, colour LEDs and clock can be
+used. Bare metal has every register.
 
 ## 8. Enough of the language
 
@@ -1073,7 +1073,8 @@ ok    blinks_only_while_the_switch_is_up
 - `mock.run_for(1 s)` lets one second pass. It is the mock's own time, so
   the test doesn't take a second, and it gives the same result every time.
 - `mock.set` sets what the program reads. `mock.writes` lists everything it
-  wrote to a register, and `mock.last` gives the latest value.
+  wrote to a register. `mock.last` gives the latest value as an `Option`, since
+  there may be none: `assert_eq(mock.last(Board.leds), Some(3));`.
 
 These tests run on a PC or a Mac.
 [Chapter 15](15-testing.md#testing-a-program-that-uses-the-board-use-mock)
