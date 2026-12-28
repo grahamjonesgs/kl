@@ -3165,6 +3165,8 @@ fn main() {
             jobs.push(("debug: lldb at a function's name on the emulator's gdbserver (tests/debug/entry)".into(), Box::new(move || debug::lldb_entry(&d2, true))));
             let d2 = d.clone();
             jobs.push(("debug: lldb on trait objects on the emulator's gdbserver (tests/debug/dyn)".into(), Box::new(move || debug::lldb_dyn(&d2, true))));
+            let d2 = d.clone();
+            jobs.push(("debug: lldb on a handler, on the emulator's gdbserver (tests/debug/every)".into(), Box::new(move || debug::lldb_every_emulator(&d2))));
             jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }
     }

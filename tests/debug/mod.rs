@@ -745,6 +745,38 @@ pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// The same program in bare metal, on the emulator's gdbserver: a breakpoint in `main` and one in a
+/// handler are hit. (A handler is kept by `@llvm.used`, which made the ELF's OS/ABI GNU: lldb took it for a
+/// Linux program and dropped it on connecting, so that no breakpoint in it stopped: build.kl `baremetal`.)
+pub fn lldb_every_emulator(out_dir: &Path) -> Result<(), String> {
+    let src_path = crate::repo().join("tests/debug/every/main.kl");
+    let src = std::fs::read_to_string(&src_path).unwrap();
+    let elf = out_dir.join("every.lldb-emu.elf");
+    let b = Command::new(KLC).arg("build").arg(&src_path).args(["-g", "--target", "klausscpu-none", "-o"]).arg(&elf).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
+    }
+    let in_main = src.lines().position(|l| l.contains("wait until c")).unwrap() + 1;
+    let in_handler = line_of(&src, "stop");
+    let script = vec![
+        format!("breakpoint set --file main.kl --line {in_main}"),
+        format!("breakpoint set --file main.kl --line {in_handler}"),
+        "continue".into(),
+        "continue".into(),
+        "bt 1".into(),
+    ];
+    let expect = [
+        "stop reason = breakpoint 1.".to_string(),
+        format!("main.kl:{in_main}"),
+        "stop reason = breakpoint 2.".to_string(),
+        format!("every.2 at main.kl:{in_handler}"),
+    ];
+    let out = on_emulator(&elf, script, out_dir, "every-emulator")?;
+    in_order(&out, &expect)?;
+    let abi = std::fs::read(&elf).map_err(|e| e.to_string())?[7];
+    if abi == 0 { Ok(()) } else { Err(format!("the ELF's OS/ABI is {abi}, not 0")) }
+}
+
 /// lldb on tuples (milestone Q): tests/debug/tuple/main.kl; kl_lldb.py's
 /// tuple formatter shows `(3, 4)`, `(7,)`, `("hi", true)`, and the
 /// elements are `_0`, `_1`.

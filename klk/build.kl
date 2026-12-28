@@ -846,7 +846,10 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics:
     // The program.
     let prog = t.path("prog.o");
     run(cflags(process.Command.new(clang[..])).arg("-Wno-override-module").arg(format("-O", o.opt)[..]).arg("-c").arg(ll).arg("-o").arg(prog[..]), clang[..])?;
-    var cmd = process.Command.new(lld[..]).arg("-T").arg(format(rt, "/klausscpu.ld")[..]).arg("--gc-sections").arg("-o").arg(absolute(o.output[..])[..]);
+    // (`-m`: a function kept by `@llvm.used`, as each handler, makes the objects' OS/ABI GNU, and without
+    // it lld gives the ELF theirs; lldb then takes it for a Linux program and drops it on the emulator's or
+    // the board's gdbserver, breakpoints and all. With it the OS/ABI is 0, as in a program without handlers.)
+    var cmd = process.Command.new(lld[..]).arg("-m").arg("elf32klausscpu").arg("-T").arg(format(rt, "/klausscpu.ld")[..]).arg("--gc-sections").arg("-o").arg(absolute(o.output[..])[..]);
     // (The order: the glue's objects, klrt.o, prog.o, the C files'.)
     for i in 1..objs.len {
         cmd = cmd.arg(objs[i][..]);
