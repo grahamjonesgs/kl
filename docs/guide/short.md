@@ -313,8 +313,8 @@ one runs until it has to wait, then another goes on. So nothing changes
 `flips` while `blink` is in the middle of `flips += 1`. But a task that never
 waits keeps all the others from running.
 
-Tasks work on the PC and on the board, with and without Linux, but not yet on
-a Mac. [Chapter 19](19-interrupts-and-time.md#tasks-several-things-in-turn)
+Tasks work on the PC, on a Mac and on the board, with and without Linux.
+[Chapter 19](19-interrupts-and-time.md#tasks-several-things-in-turn)
 has the rest.
 
 ## 4. Sharing data with a handler
@@ -735,7 +735,7 @@ klausscc -i counter.elf -s -m
 This **replaces Linux until the next boot**. Your program now has the whole
 board.
 
-A Mac works like the PC, with the mock, except that it has no tasks yet.
+A Mac works like the PC, with the mock.
 
 The differences between Linux and bare metal are small for programs like these.
 Under Linux only the LEDs, switches, displays, colour LEDs and clock can be

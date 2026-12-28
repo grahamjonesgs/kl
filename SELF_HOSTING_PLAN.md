@@ -27090,7 +27090,7 @@ the lints and lost updates, TK4 the board's Linux and the Mac.
   raw pointer and changing nothing but their own locals. An unknown function value isn't quiet. `hung_held` looks at the code
   of `main` and of each task that surely runs in `critical`, drops included. In a program without tasks nothing
   changes. tests/fail/task_critical_polled.
-- **Targets**: klausscpu-linux from TK4 on; arm64-macos refuses tasks until they have run on a Mac (§168.4).
+- **Targets**: all, from TK4 on (§168.4).
 - **A wait is a call to anything** (graph.kl `lets_run`: `Ev.Call` of WAIT_CALL or RUN_CALL, after the operands), so the rule for views of what a global
   owns covers it, through calls too. Only in a program with tasks: `Program.tasks`, and every new line of the checkers and
   of lower.kl asks for it. The review's borrow programs with real waits are tests/fail/task_views (23 refusals)
@@ -27167,7 +27167,6 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
 
 - The switch, the scheduler and the stacks (256 KB above a guard of 1 MB) are the ones of x86_64; the guard's handler reads SP from
   each system's signal context.
-- **On klausscpu-linux only so far**: arm64-macos refuses tasks until they have run on a Mac (branch tk4-mac).
 - **A frame that steps over the guard**: arm64 probes its pages as x86_64 does (`"probe-stack"="inline-asm"`; the C files
   are built without). KlaussCPU's back end has no probes, and only one frame of more than 1 MB can
   step over: a smaller one ends in the guard, and each call writes its return address there. So in a program with tasks for klausscpu-linux:
