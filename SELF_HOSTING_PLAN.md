@@ -27280,7 +27280,7 @@ Each message has a test that fails with the compiler before it: tests/fail/hidde
 take_views, type_fn_args, getter_fn_pointers and getters_generic are new; getters, lifetimes_not_yet,
 kf17_tryinto_generic_after_where and modules_unreadable have new lines. diag.kl has two new unit tests.
 
-Records, all for the messages above; tests/ir.sums is unchanged:
+Records as stored on the batch's first base, 05d8b284, all for the messages above; tests/ir.sums is unchanged:
 
 | Records | New | Changed | Why |
 |---|---|---|---|
@@ -27292,14 +27292,30 @@ Records, all for the messages above; tests/ir.sums is unchanged:
 | frozen fmtmut | 7 | 13 | new tests; changed test files; bad bytes, the cap, a hidden character |
 | unit | 0 | 3 | the lifetime note |
 
-The review's fixes come after these records: to be stored with the next run, on the hardware stack's main (build,
-fmt, doc, lsp and frozen records of tests/fail/type_fn_args_says, type_fn_args, hidden_controls, and those
-whose help changed).
+Those records were dropped when the batch moved to the hardware steps' main (171.5).
 
-The suite's limit on files `klc fmt` refuses is 75 (73 before): hidden_controls and many_errors have
+The suite's limit on files `klc fmt` refuses is two higher: hidden_controls and many_errors have
 syntax errors on purpose.
 
-Gates: all 16 pass, over three runs of the same klc (sources a3ecfb47). The first passed 13; lintrun and
+Gates, on that first base: all 16 pass, over three runs of the same klc (sources a3ecfb47). The first passed 13; lintrun and
 the suite failed because they didn't follow these changes yet, props because /tmp was full. Then expect, lintrun,
 unittests, props and applyfix passed again with the changed tools, and last the suite. Only tests and
 expect.py changed between the runs.
+
+### 171.5 On the hardware steps (2026-12-28)
+
+The batch moved onto 68792833 (§166 to §168), and the short guide (§169) onto it. Checked there:
+
+- **Escaped characters.** A task's, device's or register's name can't hold a hidden character: the lexer refuses it.
+  The new messages that quote source (`wait REG = ...`'s help), and paths, are escaped as all are, since that is
+  done where a message is printed. tests/fail/hidden_controls_devices.kl holds the first.
+- **Helps.** A type's function in a task, or of a device type, gets the helps of 171.1; `run a.<i64>`
+  and `a()` keep the messages of §168.
+- **expect.py's rules.** None of 16,491 build, run and test jobs fails its own lines. tests/tail is in no family: its
+  one program holds only at -O2, and tests/suite.rs alone runs it.
+- **A flaky test, on main too.** The suite's "rename in a project of folders (no .git)" failed once: with no folder named,
+  klc also looks through the temporary folder, where another test had just put 10,001 files. It refused, rightly, in
+  words the test didn't know; the test takes both refusals now.
+- No IR differs from main's records. The same 18 build records change as in 171.4's table.
+
+The records and the 16 gates wait for the rest of the side batch.
