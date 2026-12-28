@@ -27196,6 +27196,12 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   the caught `segfault` on the console all the same.
 - **Not tried**: the board itself; a Mac, where only the IR and its object file have been made.
 
+- **Records** against the side batch's head: 96 new, 103 changed, 5 gone (all of tests/fail/task_linux.kl); tests/ir.sums 26 new
+  lines, none changed, so no other program's IR changes. Of the changed, 43 builds for klausscpu-linux that were refused and now succeed (13 programs of
+  tests/run in 3 modes, 4 of tests/hw); 36 doc pages and 8 formatter records of the tests whose `targets:` line has `linux`; 16
+  of the editor, whose programs had that refusal for the default target and now have their own messages, fixes and hovers.
+  New: the four new tests, chapter 19's and the short guide's programs for klausscpu-linux, mutants of task programs for it.
+
 ### 168.5 Tasks with device types and the mock (2026-12-27)
 
 What §166 and §167 needed of the tasks, and the reverse.
