@@ -109,4 +109,4 @@ fn main() {
 // error: = help: give the value a function type, which says them: `let f: fn(...) -> ... = G.<i64>.id;`
 // error: 12 errors found
 // no-error: give the argument
-// no-error: = G.id
+// no-error: = G.id(
