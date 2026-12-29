@@ -10599,12 +10599,6 @@ msgs 91 172feb51a356a151
 blk 0 1e9c9205876c 437a9b712be5 88b90d908fb7 f7d22b6d8d1a 34c2b09ff77f 2cc0be79f0f1
 tree 0 e3b0c44298fc1c14
 
-== gen tests/fail/task_macos.kl
-status 0
-msgs 86 3191313d668c3999
-blk 0 56ba28083f29 c2fde0f06a5b dc0edfd5ed62 f549b8581de6 e727e815b453 ce6b544a45da
-tree 0 e3b0c44298fc1c14
-
 == gen tests/fail/task_nested.kl
 status 1
 msgs 104 b88faea88a7dc09c
@@ -15552,6 +15546,13 @@ blk 0 8486673cccaa d14c3c5416e4 e04469bf17f9 17c4fc8325b1 8024e1e92db6 ca3734fbd
 blk 8 ad1b48c2278d fd116f45f92e 401ed39b01d9 13fb8d7ce4ce e76721312d2f ed6afacba75a
 tree 4 39e927f98ad13e16
 
+== gen tests/run/ffi_task_null/main.kl
+status 0
+msgs 186 6a53a3354d1de66b
+blk 0 a833ca1027e0 f611a1b6edfb 106cab6ff43d f9013de0152e 6ccfe461ff4f ffbc034b06ee 365457cea6a5 f1eacfe82bfc
+blk 8 c2c616bbe6d0 a2b238c0440e 67bfa3276d25 a012582a42ef
+tree 0 e3b0c44298fc1c14
+
 == gen tests/run/ffi_task_thread/main.kl
 status 0
 msgs 94 b22fbdebc9dc2670
@@ -20324,6 +20325,13 @@ status 0
 msgs 137 e9468fe039b688f7
 blk 0 81ee274c1251 63dc989e48b6 71d4b2e7eaf8 a066925ac8a5 60506782100a 88ba983c0c34 271092e66b28 0fdd901d55b5
 blk 8 e2ccc95ddb20
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/tasks_registers_kept.kl
+status 0
+msgs 137 8a0e07d361462547
+blk 0 f657c1ed1427 7a2fc81e0bda 14b0c147aa47 dc077d5ccdcf bf64c36b9251 7f8df3c742a6 48c4bdedf7d3 757ecf30fd9a
+blk 8 22e73713db32
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/tasks_tests_alone.kl

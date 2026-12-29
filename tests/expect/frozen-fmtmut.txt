@@ -1829,7 +1829,6 @@ tests/fail/task_critical_handler.kl	s 0	o 3b248a5c8237	e -
 tests/fail/task_critical_polled.kl	s 0	o b4ccc74dbaf5	e -
 tests/fail/task_errors.kl	s 1	o -	e ad36fc4efe4f
 tests/fail/task_library.kl	s 1	o -	e 6b9b367cbcad
-tests/fail/task_macos.kl	s 1	o -	e 0e7740a57fad
 tests/fail/task_nested.kl	s 1	o -	e 2af0a0b7c81f
 tests/fail/task_no_tasks.kl	s 1	o -	e ebb14f779f51
 tests/fail/task_ready.kl	s 1	o -	e afb3dc88469a
@@ -2983,6 +2982,7 @@ tests/run/ffi_packed_n/main.kl	s 1	o -	e b5c4da429c07
 tests/run/ffi_repr/main.kl	s 1	o -	e 2cfa89abd79c
 tests/run/ffi_same_c/main.kl	s 0	o 4c247a4a0eda	e -
 tests/run/ffi_same_c/more.kl	s 1	o -	e 8cff7b02db28
+tests/run/ffi_task_null/main.kl	s 1	o -	e f594e61159f3
 tests/run/ffi_task_thread/main.kl	s 1	o -	e 3b46f09817d1
 tests/run/ffi_tasks/main.kl	s 1	o -	e ea83da056f1c
 tests/run/ffi_unions/main.kl	s 1	o -	e b90bf68da870
@@ -3735,6 +3735,7 @@ tests/run/tasks_modules/blink.kl	s 1	o -	e 021c8abbd330
 tests/run/tasks_modules/main.kl	s 0	o 22295b840e03	e -
 tests/run/tasks_no_lost_update.kl	s 0	o 98d2b34146fb	e -
 tests/run/tasks_owners.kl	s 1	o -	e aeeb1e1610df
+tests/run/tasks_registers_kept.kl	s 1	o -	e 3a477dacd4ea
 tests/run/tasks_tests_alone.kl	s 1	o -	e a29a7d5d920d
 tests/run/text_helpers.kl	s 1	o -	e 64f898f8ff85
 tests/run/traits_bare_fn_value.kl	s 0	o e8b502b3d486	e -

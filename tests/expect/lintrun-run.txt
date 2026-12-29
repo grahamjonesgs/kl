@@ -660,6 +660,9 @@ unchanged
 == lintrun tests/run/ffi_same_c/main.kl
 unchanged
 
+== lintrun tests/run/ffi_task_null/main.kl
+unchanged
+
 == lintrun tests/run/ffi_task_thread/main.kl
 unchanged
 
@@ -2814,6 +2817,9 @@ unchanged
 unchanged
 
 == lintrun tests/run/tasks_owners.kl
+unchanged
+
+== lintrun tests/run/tasks_registers_kept.kl
 unchanged
 
 == lintrun tests/run/text_helpers.kl

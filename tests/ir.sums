@@ -552,6 +552,9 @@ d95a5f87c43ce0f9 klausscpu-none tests/run/ffi_repr/main.kl
 26e3a3ca3a61cffe x86_64-linux tests/run/ffi_same_c/main.kl
 db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 720f6ea6ddea15c4 klausscpu-none tests/run/ffi_same_c/main.kl
+ed1dee305a72d20a x86_64-linux tests/run/ffi_task_null/main.kl
+b271643ab92bff3d klausscpu-linux tests/run/ffi_task_null/main.kl
+535e0333dbc189cf klausscpu-none tests/run/ffi_task_null/main.kl
 337c3c23260d8165 x86_64-linux tests/run/ffi_task_thread/main.kl
 de936152ab9c2c76 klausscpu-linux tests/run/ffi_task_thread/main.kl
 d7b9ddff9b504abc klausscpu-none tests/run/ffi_task_thread/main.kl
@@ -2601,6 +2604,9 @@ d83e463d5dc2639d klausscpu-none tests/run/tasks_no_lost_update.kl
 e4614a52e68c6c4a x86_64-linux tests/run/tasks_owners.kl
 f6ec044f6b5acecb klausscpu-linux tests/run/tasks_owners.kl
 2251b14aa7f6a3ee klausscpu-none tests/run/tasks_owners.kl
+de426c1295afc64c x86_64-linux tests/run/tasks_registers_kept.kl
+5230ce89880cbf11 klausscpu-linux tests/run/tasks_registers_kept.kl
+fb165fc4323d1189 klausscpu-none tests/run/tasks_registers_kept.kl
 c5b32290fd0020e2 x86_64-linux tests/run/text_helpers.kl
 c3f78efeaae818fc klausscpu-linux tests/run/text_helpers.kl
 0c4c2c99162b2d70 klausscpu-none tests/run/text_helpers.kl

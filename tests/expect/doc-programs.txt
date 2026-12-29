@@ -7792,6 +7792,37 @@ tree| out/more.kl.html file 644 n1 89e46fece44f62e7
 tree| prog/main.kl file 644 n1 b602c485a072b299
 tree| prog/more.kl file 644 n1 ada03178a8cbd05e
 
+== doc tests/run/ffi_task_null/main.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 1848c21cb83602dd
+tree| out/index.html file 644 n1 140067bb0e91e2d8
+tree| out/main.html file 644 n1 d0552a1207d5be81
+tree| out/main.kl.html file 644 n1 771fc570406f67a4
+tree| prog/main.kl file 644 n1 380b4fa810054449
+tree| prog/null.c file 644 n1 92ced482a8983a01
+
+== doc tests/run/ffi_task_null/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 352f16954367f1e6
+tree| prog dir 755
+tree| prog/main.kl file 644 n1 380b4fa810054449
+tree| prog/null.c file 644 n1 92ced482a8983a01
+
+== doc tests/run/ffi_task_null/main.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 c37559fff41fb7dc
+tree| out/index.html file 644 n1 af91ec1d707c9eca
+tree| out/main.html file 644 n1 e7f89fda53ca7328
+tree| out/main.kl.html file 644 n1 61a0f2f9512fce7d
+tree| prog/main.kl file 644 n1 380b4fa810054449
+tree| prog/null.c file 644 n1 92ced482a8983a01
+
 == doc tests/run/ffi_task_thread/main.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -28217,6 +28248,34 @@ tree| out/index.html file 644 n1 a1f86cecd3ef6330
 tree| out/tasks_owners.html file 644 n1 b39bbb16d877aaa2
 tree| out/tasks_owners.kl.html file 644 n1 dd6ce6236e952c28
 tree| prog/tasks_owners.kl file 644 n1 8a7887fcedc80ca4
+
+== doc tests/run/tasks_registers_kept.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 25fddfddcb6a26ba
+tree| out/index.html file 644 n1 4d7634b520ee429d
+tree| out/tasks_registers_kept.html file 644 n1 5b11ad8de310e308
+tree| out/tasks_registers_kept.kl.html file 644 n1 f5ef2cda17a611b6
+tree| prog/tasks_registers_kept.kl file 644 n1 a65d22f28bbe82c2
+
+== doc tests/run/tasks_registers_kept.kl --fragment
+status 0
+tree| frag.html file 644 n1 158005cd0bebe18b
+tree| prog dir 755
+tree| prog/tasks_registers_kept.kl file 644 n1 a65d22f28bbe82c2
+
+== doc tests/run/tasks_registers_kept.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 9 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 035550ab7f14321f
+tree| out/index.html file 644 n1 0ddb5dde385c87eb
+tree| out/tasks_registers_kept.html file 644 n1 00c3d12fa22b0f27
+tree| out/tasks_registers_kept.kl.html file 644 n1 d1ac9b2de76dc254
+tree| prog/tasks_registers_kept.kl file 644 n1 a65d22f28bbe82c2
 
 == doc tests/run/tasks_tests_alone.kl
 status 0

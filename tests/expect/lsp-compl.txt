@@ -1052,12 +1052,6 @@ msgs 48 75f491883c53f8d7
 blk 0 a73af8519079 47691816c74d 732f9720bd1c
 tree 0 e3b0c44298fc1c14
 
-== compl uniastral_tests_fail_task_macos.kl
-status 0
-msgs 16 bc72b61a6def4e5c
-blk 0 bc72b61a6def
-tree 0 e3b0c44298fc1c14
-
 == compl uniastral_tests_fail_tuplehole_literal.kl
 status 0
 msgs 71 8257420ce833ac8b

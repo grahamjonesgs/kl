@@ -4447,6 +4447,9 @@ reorder.dup.tasks_owners.2 x86_64-linux	s 0	e -	i e06a660229dba6d4
 reorder.dup.tasks_owners.3 x86_64-linux	s 0	e -	i 6622833a32454cc7
 reorder.dup.tasks_owners.4 klausscpu-linux	s 0	e -	i c71922ab4e579961
 reorder.dup.tasks_owners.4 x86_64-linux	s 0	e -	i c1823d277a6199e2
+reorder.dup.tasks_registers_kept.2 klausscpu-linux	s 0	e -	i 962b5a1d5f46ec99
+reorder.dup.tasks_registers_kept.2 x86_64-linux	s 0	e -	i eb26ac0bad3a2266
+reorder.dup.tasks_registers_kept.4 x86_64-linux	s 0	e -	i 4d92154706ad34a7
 reorder.dup.tasks_tests_alone.2 x86_64-linux	s 1	e 6aec8addaddf	i -
 reorder.dup.tasks_tests_alone.4 x86_64-linux	s 1	e 801ce056a469	i -
 reorder.dup.text_helpers.1 klausscpu-linux	s 0	e -	i 6106db9484653fac
@@ -6413,6 +6416,8 @@ reorder.swap.tasks_no_lost_update.3 klausscpu-linux	s 0	e -	i 29806d3d6e975197
 reorder.swap.tasks_no_lost_update.3 x86_64-linux	s 0	e -	i 50ee6b9041081bae
 reorder.swap.tasks_owners.1 klausscpu-linux	s 0	e -	i 475fa40bc5cf2fb3
 reorder.swap.tasks_owners.1 x86_64-linux	s 0	e -	i 0cef25deb69f911c
+reorder.swap.tasks_registers_kept.1 x86_64-linux	s 0	e -	i 46dbde1d5d0592a6
+reorder.swap.tasks_registers_kept.3 x86_64-linux	s 0	e -	i ab2b58e006b02c5f
 reorder.swap.tasks_tests_alone.1 x86_64-linux	s 1	e b36da3690e4b	i -
 reorder.swap.tasks_tests_alone.3 x86_64-linux	s 1	e 49edd444e1bb	i -
 reorder.swap.text_helpers.3 x86_64-linux	s 0	e -	i 7d2b8a20d6654e2f
@@ -10584,6 +10589,7 @@ view_block.other.slice_panic.1 x86_64-linux	s 0	e -	i 82c25c4a262a4662
 view_block.other.slices.1 x86_64-linux	s 0	e -	i bda3d815b4c46e06
 view_block.other.tagged_unions.1 x86_64-linux	s 0	e -	i 5dc93b75ec45b381
 view_block.other.task_overflow_closure.1 x86_64-linux	s 0	e -	i ca429786052af1d9
+view_block.other.tasks_registers_kept.1 x86_64-linux	s 0	e -	i 9ba0b52d2fe1ada0
 view_block.other.traits_bare_fn_value.1 x86_64-linux	s 0	e -	i 8eea313cd6ca29c6
 view_block.other.traits_bare_fn_value.2 x86_64-linux	s 0	e -	i 4fe4391423ae08ae
 view_block.other.traits_drop.1 x86_64-linux	s 0	e 0862cccc1f15	i ec66e734c95ffe8f

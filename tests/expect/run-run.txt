@@ -741,6 +741,9 @@ exit 0
 == run tests/run/ffi_same_c/main.kl
 exit 0
 
+== run tests/run/ffi_task_null/main.kl
+exit 139
+
 == run tests/run/ffi_task_thread/main.kl
 exit 139
 
@@ -2915,6 +2918,9 @@ exit 0
 exit 0
 
 == run tests/run/tasks_owners.kl
+exit 0
+
+== run tests/run/tasks_registers_kept.kl
 exit 0
 
 == run tests/run/text_helpers.kl

@@ -767,16 +767,16 @@ unchanged
 == lintrun guide/guide-19-interrupts-and-time-L1001.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1103.kl
+== lintrun guide/guide-19-interrupts-and-time-L1102.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1171.kl
+== lintrun guide/guide-19-interrupts-and-time-L1170.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1289.kl
+== lintrun guide/guide-19-interrupts-and-time-L1288.kl
 unchanged
 
-== lintrun guide/guide-19-interrupts-and-time-L1351.kl
+== lintrun guide/guide-19-interrupts-and-time-L1350.kl
 unchanged
 
 == lintrun guide/guide-19-interrupts-and-time-L139.kl

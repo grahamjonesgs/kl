@@ -7459,6 +7459,39 @@ ir f1d1a2f1768f511a
 status 0
 ir 85b95730ecce859d
 
+== build tests/run/ffi_task_null/main.kl klausscpu-linux
+status 0
+
+== build tests/run/ffi_task_null/main.kl klausscpu-linux --checked
+status 0
+ir 0391aa6d8478ad92
+
+== build tests/run/ffi_task_null/main.kl klausscpu-linux -g
+status 0
+ir 86c79bbe412168d8
+
+== build tests/run/ffi_task_null/main.kl klausscpu-none
+status 0
+
+== build tests/run/ffi_task_null/main.kl klausscpu-none -g
+status 0
+ir a84a3af907128205
+
+== build tests/run/ffi_task_null/main.kl x86_64-linux
+status 0
+
+== build tests/run/ffi_task_null/main.kl x86_64-linux --checked
+status 0
+ir b7926d1cb4bfa535
+
+== build tests/run/ffi_task_null/main.kl x86_64-linux -g
+status 0
+ir 53d9c82b30928815
+
+== build tests/run/ffi_task_null/main.kl x86_64-linux -g --checked
+status 0
+ir 3577a5809cf6a283
+
 == build tests/run/ffi_task_thread/main.kl klausscpu-linux
 status 0
 
@@ -31500,6 +31533,39 @@ ir b06d131d4a6d2fe2
 == build tests/run/tasks_owners.kl x86_64-linux -g --checked
 status 0
 ir ae49e54876b64a0a
+
+== build tests/run/tasks_registers_kept.kl klausscpu-linux
+status 0
+
+== build tests/run/tasks_registers_kept.kl klausscpu-linux --checked
+status 0
+ir d1ff61cb9e5a3ea9
+
+== build tests/run/tasks_registers_kept.kl klausscpu-linux -g
+status 0
+ir c5358fdcb5c9443c
+
+== build tests/run/tasks_registers_kept.kl klausscpu-none
+status 0
+
+== build tests/run/tasks_registers_kept.kl klausscpu-none -g
+status 0
+ir 6384432dc71ba90d
+
+== build tests/run/tasks_registers_kept.kl x86_64-linux
+status 0
+
+== build tests/run/tasks_registers_kept.kl x86_64-linux --checked
+status 0
+ir 8f7a81bccdd9c854
+
+== build tests/run/tasks_registers_kept.kl x86_64-linux -g
+status 0
+ir 7a89c2ef2c528ce9
+
+== build tests/run/tasks_registers_kept.kl x86_64-linux -g --checked
+status 0
+ir fd2fccdacafe26de
 
 == build tests/run/tasks_tests_alone.kl klausscpu-linux
 status 1

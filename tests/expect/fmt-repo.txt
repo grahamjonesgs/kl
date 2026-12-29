@@ -1135,31 +1135,31 @@ same
 == fmt docs/guide/19-interrupts-and-time.md:1001
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1075
+== fmt docs/guide/19-interrupts-and-time.md:1074
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1103
+== fmt docs/guide/19-interrupts-and-time.md:1102
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1171
+== fmt docs/guide/19-interrupts-and-time.md:1170
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1212
+== fmt docs/guide/19-interrupts-and-time.md:1211
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1257
+== fmt docs/guide/19-interrupts-and-time.md:1256
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1289
+== fmt docs/guide/19-interrupts-and-time.md:1288
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1351
+== fmt docs/guide/19-interrupts-and-time.md:1350
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:139
 same
 
-== fmt docs/guide/19-interrupts-and-time.md:1392
+== fmt docs/guide/19-interrupts-and-time.md:1391
 same
 
 == fmt docs/guide/19-interrupts-and-time.md:18
@@ -8169,9 +8169,6 @@ err| 1 error found
 == fmt tests/fail/task_library.kl
 same
 
-== fmt tests/fail/task_macos.kl
-same
-
 == fmt tests/fail/task_nested.kl
 same
 
@@ -11132,6 +11129,9 @@ same
 == fmt tests/run/ffi_same_c/more.kl
 same
 
+== fmt tests/run/ffi_task_null/main.kl
+same
+
 == fmt tests/run/ffi_task_thread/main.kl
 same
 
@@ -13386,6 +13386,9 @@ same
 same
 
 == fmt tests/run/tasks_owners.kl
+same
+
+== fmt tests/run/tasks_registers_kept.kl
 same
 
 == fmt tests/run/tasks_tests_alone.kl

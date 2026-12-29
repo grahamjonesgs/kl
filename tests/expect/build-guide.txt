@@ -7363,232 +7363,232 @@ ir 7afab21838ccef37
 status 0
 ir 3475f5871ef43a31
 
-== build guide/guide-19-interrupts-and-time-L1075.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1074.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L1075.kl:5:5: error: a view of `names`, a top-level variable that owns memory, is in use across this `wait`
+err| guide-19-interrupts-and-time-L1074.kl:5:5: error: a view of `names`, a top-level variable that owns memory, is in use across this `wait`
 err| 5 |     wait 1 ms;
 err|   |     ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1075.kl:4:13: note: the view is taken here
+err| guide-19-interrupts-and-time-L1074.kl:4:13: note: the view is taken here
 err| 4 |     let v = names[..];
 err|   |             ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1075.kl:6:11: note: and used here, after the `wait`
+err| guide-19-interrupts-and-time-L1074.kl:6:11: note: and used here, after the `wait`
 err| 6 |     print(v[0], "\n");
 err|   |           ^^^^
 err|   = note: because this program has tasks: others run at a `wait`, and one can free or grow what `names` owns, which would leave the view pointing at freed memory; use an index or a copy, or take the view after the `wait`
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L1102.kl klausscpu-linux
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir 43ea2dfb8eace467
+ir 3157e82514191a52
 
-== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L1102.kl klausscpu-linux --checked
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir d0d56c47b649ee15
+ir f3c78272a0b944b4
 
-== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L1102.kl klausscpu-linux -g
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir ec190afba794bdff
+ir ba7a6a5bb0b55eef
 
-== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L1102.kl klausscpu-none
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir e75828a637d7ada7
+ir fe007ddd4d47b628
 
-== build guide/guide-19-interrupts-and-time-L1103.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L1102.kl klausscpu-none -g
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir b9d97ff4f1edc5af
+ir f9f74a970ec928c9
 
-== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1102.kl x86_64-linux
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir ac0601ad2549a030
+ir ca0ee2b57b1e7933
 
-== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1102.kl x86_64-linux --checked
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir 73f817f9afeef722
+ir 0561975cb5365ea9
 
-== build guide/guide-19-interrupts-and-time-L1103.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1102.kl x86_64-linux -g
 status 0
-err| guide-19-interrupts-and-time-L1103.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
+err| guide-19-interrupts-and-time-L1102.kl:9:5: warning: this can undo what another task writes to `sum`: it is read, then there is a wait, then it is written
 err| 9 |     sum = sum + measure();
 err|   |     ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:11: note: read here
+err| guide-19-interrupts-and-time-L1102.kl:9:11: note: read here
 err| 9 |     sum = sum + measure();
 err|   |           ^^^
-err| guide-19-interrupts-and-time-L1103.kl:9:17: note: other tasks run during this wait
+err| guide-19-interrupts-and-time-L1102.kl:9:17: note: other tasks run during this wait
 err| 9 |     sum = sum + measure();
 err|   |                 ^^^^^^^^^
-err| guide-19-interrupts-and-time-L1103.kl:13:5: note: the task `also_adds` writes it here
+err| guide-19-interrupts-and-time-L1102.kl:13:5: note: the task `also_adds` writes it here
 err| 13 |     sum += 1;
 err|    |     ^^^
 err|   = help: wait first, then read and write: `let v = ...;` with the wait, and after it the assignment; if the program keeps the other task out itself, `#[allow(lost_update)]` says so
-ir 63a767a783ae18ee
+ir 6f0a4fdd26dfdae4
 
-== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1170.kl x86_64-linux
 status 0
-ir d41b11b92f8f252c
+ir 171b9b78cfa63dc5
 
-== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1170.kl x86_64-linux --checked
 status 0
-ir b721aebc94e2d50a
+ir b5865322f592d743
 
-== build guide/guide-19-interrupts-and-time-L1171.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1170.kl x86_64-linux -g
 status 0
-ir c33727b51d33a63b
+ir fb7dd853cb281687
 
-== build guide/guide-19-interrupts-and-time-L1212.kl klausscpu-none
+== build guide/guide-19-interrupts-and-time-L1211.kl klausscpu-none
 status 0
-ir 8a496ac10e5e6346
+ir 9c11254dc478b664
 
-== build guide/guide-19-interrupts-and-time-L1212.kl klausscpu-none -g
+== build guide/guide-19-interrupts-and-time-L1211.kl klausscpu-none -g
 status 0
-ir 7d52ed5942cc1fb8
+ir 135b6aae34d9e86d
 
-== build guide/guide-19-interrupts-and-time-L1257.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1256.kl x86_64-linux
 status 1
-err| guide-19-interrupts-and-time-L1257.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| guide-19-interrupts-and-time-L1256.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
 err| 3 | interrupt Timer.tick {
 err|   | ^^^^^^^^^^^^^^^^^^^^
 err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
 err| 1 error found
 
-== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L1288.kl klausscpu-linux
 status 0
-ir 9c484939ab5cadd7
+ir 3158389cadaf5e5c
 
-== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L1288.kl klausscpu-linux --checked
 status 0
-ir 48b639fbc58544aa
+ir 78da6e460a7cb087
 
-== build guide/guide-19-interrupts-and-time-L1289.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L1288.kl klausscpu-linux -g
 status 0
-ir 4cdc9a560a5ded30
+ir c17b28213e12b7ae
 
-== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1288.kl x86_64-linux
 status 0
-ir 9fbe5400bd693fad
+ir f319663b74281b32
 
-== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1288.kl x86_64-linux --checked
 status 0
-ir a2fdec6293ce5700
+ir d05cea97e32eb9ed
 
-== build guide/guide-19-interrupts-and-time-L1289.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1288.kl x86_64-linux -g
 status 0
-ir 4147b9360e4f3c96
+ir 366a2c5cca06be94
 
-== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux
+== build guide/guide-19-interrupts-and-time-L1350.kl klausscpu-linux
 status 0
-ir 1f0a61747f8537bc
+ir 4e256cf87654f94d
 
-== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux --checked
+== build guide/guide-19-interrupts-and-time-L1350.kl klausscpu-linux --checked
 status 0
-ir 0738536fe8b982c0
+ir c6b18dda6664c683
 
-== build guide/guide-19-interrupts-and-time-L1351.kl klausscpu-linux -g
+== build guide/guide-19-interrupts-and-time-L1350.kl klausscpu-linux -g
 status 0
-ir 1ab8dff63638eaeb
+ir 8f38038f998c775b
 
-== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux
+== build guide/guide-19-interrupts-and-time-L1350.kl x86_64-linux
 status 0
-ir 17efc56897d99866
+ir ea4130c04efc9ea7
 
-== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux --checked
+== build guide/guide-19-interrupts-and-time-L1350.kl x86_64-linux --checked
 status 0
-ir ce8f74dca88779c2
+ir 17b54ad63e91df4d
 
-== build guide/guide-19-interrupts-and-time-L1351.kl x86_64-linux -g
+== build guide/guide-19-interrupts-and-time-L1350.kl x86_64-linux -g
 status 0
-ir 81ee6c4ae97da021
+ir 7e26eba7fad2bdc1
 
 == build guide/guide-19-interrupts-and-time-L139.kl klausscpu-linux
 status 0
@@ -7622,9 +7622,9 @@ ir fa5b1e46518be003
 status 0
 ir 93d3cd291a891610
 
-== build guide/guide-19-interrupts-and-time-L1392.kl
+== build guide/guide-19-interrupts-and-time-L1391.kl
 status 1
-err| guide-19-interrupts-and-time-L1392.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| guide-19-interrupts-and-time-L1391.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
 err| 4 |     let v = wait change Board.leds;
 err|   |                         ^^^^^^^^^^
 err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
