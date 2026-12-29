@@ -27194,13 +27194,19 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
   tests say, four of them overflows; tasks, tasks_every and tasks_owners 40 times each, no output different. The kernel notes
   the caught `segfault` on the console all the same.
 - **On the board**: the 16 programs, plain and checked, at -O2 and -O0, with the board's own clang too.
-- **On a Mac** (macOS 27.3, Apple clang 21; arm64-macos refused tasks until then): the bootstrap's IR digests are the PC's; the 16 programs
-  in 6 modes, 96 runs, 0 wrong; tasks, tasks_every and tasks_owners 100 times each, 0 different; a C frame of 1.5 MB that overflows
-  is named, and one written from its far end does no harm (Apple's clang probes C's large frames, `___chkstk_darwin`). The suite there: (its numbers follow).
+- **On a Mac** (macOS 27.3, Apple clang 21; arm64-macos refused tasks until then): the bootstrap's fixed point holds and its IR digests
+  are the PC's; the 18 programs in 6 modes, 108 runs, 0 wrong; tasks, tasks_every and tasks_owners 100 times each, 0 different; a C
+  frame of 1.5 MB that overflows is named, and one written from its far end does no harm (Apple's clang probes C's large
+  frames, `___chkstk_darwin`). The suite's parts: task 135, overflow 24, wait 149, every 131, mock 61, ffi 169, klctest 3, guide-19
+  116, short 122 passed, 0 failed. The whole suite there: (its totals follow).
   - A null pointer in C near the stack's end was called an overflow there: macOS doesn't say that a signal's frame had no room, so
     `task_fault` doesn't guess it from address 0 any more (tests/run/ffi_task_null).
   - tests/run/tasks_registers_kept holds more values across a wait than arm64 has d8 to d15 and x19 to x28, and compares them with
-    copies in memory; on x86_64 it fails with a switch that doesn't restore r13.
+    copies in memory. On x86_64 it fails with a switch that doesn't restore r13; on the Mac with one that loses any of the four pairs
+    in d8 to d15 (2,000 of 2,000 wrong) or x25 and x26 (it crashes).
+  - Records of the Mac's step: 91 new, 0 changed, 55 gone; ir.sums 6 new lines. 49 are chapter 19's programs under a new line (gone
+    and new; the file's name is in the IR, so 25 digests differ: the same text under the old name gives the old one), 6 gone are
+    tests/fail/task_macos.kl, 42 new the two tests above and their mutants.
 
 - **Records** against the side batch's head: 96 new, 103 changed, 5 gone (all of tests/fail/task_linux.kl); tests/ir.sums 26 new
   lines, none changed, so no other program's IR changes. Of the changed, 43 builds for klausscpu-linux that were refused and now succeed (13 programs of
