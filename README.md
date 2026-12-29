@@ -3462,6 +3462,7 @@ klc builds itself on a Mac (Apple silicon) from a clean checkout, and makes prog
 python3) and nothing else; xz isn't needed. It was tested on macOS 27.3 with Apple clang 21 (Xcode 27),
 and on no older version: an older clang may not read the seed's bitcode, and `bootstrap/build.sh` then
 says so (`clang --version` gives yours).
+Tasks were tested with Apple clang 21 only: finding a stack overflow relies on its `probe-stack` for arm64.
 
 ```
 bootstrap/build.sh                          # build/klc and build/klc-tools, from the seed (about 2 minutes)

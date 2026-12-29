@@ -1,0 +1,87 @@
+// Values a function holds across a `wait`, more than fit in the registers it must keep, whole numbers and
+// f64 (on arm64 x19 to x28 and d8 to d15): the switch to the other task has to save them all, and an `every`
+// handler that computes with f64 mustn't disturb them. Compared with copies in memory, so that LLVM
+// can't compare a register with itself.
+var seed: i64 = 3;
+var floats: [18]f64 = [0.0; 18];
+var ints: [20]i64 = [0; 20];
+var wrong: [2]i64 = [0; 2];
+var x: f64 = 1.0;
+
+every 1 ms {
+    x = x * 1.0001 + 0.5;
+    if x > 1000000.0 {
+        x = 1.0;
+    }
+}
+
+// `who`: the task, 0 or 1, which has its own half of the copies.
+fn kept(who: i64, k: i64) -> bool {
+    let a = (k + seed) as f64;
+    let b = a * 1.5;
+    let c = b + 2.25;
+    let d = c * 0.5;
+    let e = d - 7.0;
+    let f = e * 3.0;
+    let g = f + a;
+    let h = g * 1.25;
+    let i = h - b;
+    let p = k + 1;
+    let q = p * 3;
+    let r = q ^ 5;
+    let s = r + p;
+    let t = s * 7;
+    let u = t - q;
+    let v = u ^ s;
+    let w = v + 11;
+    let y = w * 5;
+    let z = y - r;
+    let m = who * 9;
+    let n = who * 10;
+    floats[m + 0] = a;
+    floats[m + 1] = b;
+    floats[m + 2] = c;
+    floats[m + 3] = d;
+    floats[m + 4] = e;
+    floats[m + 5] = f;
+    floats[m + 6] = g;
+    floats[m + 7] = h;
+    floats[m + 8] = i;
+    ints[n + 0] = p;
+    ints[n + 1] = q;
+    ints[n + 2] = r;
+    ints[n + 3] = s;
+    ints[n + 4] = t;
+    ints[n + 5] = u;
+    ints[n + 6] = v;
+    ints[n + 7] = w;
+    ints[n + 8] = y;
+    ints[n + 9] = z;
+    wait 0 ms;
+    let whole = ints[n + 0] == p && ints[n + 1] == q && ints[n + 2] == r && ints[n + 3] == s && ints[n + 4] == t && ints[n + 5] == u && ints[n + 6] == v && ints[n + 7] == w && ints[n + 8] == y && ints[n + 9] == z;
+    floats[m + 0] == a && floats[m + 1] == b && floats[m + 2] == c && floats[m + 3] == d && floats[m + 4] == e && floats[m + 5] == f && floats[m + 6] == g && floats[m + 7] == h && floats[m + 8] == i && whole
+}
+
+task one {
+    for n in 0..2000 {
+        if !kept(0, n) {
+            wrong[0] += 1;
+        }
+    }
+}
+
+task two {
+    for n in 0..2000 {
+        if !kept(1, n * 77 + 5) {
+            wrong[1] += 1;
+        }
+    }
+}
+
+fn main() {
+    run;
+    print("wrong after a wait: ", wrong[0], " ", wrong[1], "\n");
+}
+
+// targets: x86 linux baremetal
+// out: wrong after a wait: 0 0

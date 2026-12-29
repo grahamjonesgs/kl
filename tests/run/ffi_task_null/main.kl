@@ -1,0 +1,29 @@
+// C code that reads address 0 when less than 16 KB of the task's stack is left crashes plainly (128 +
+// SIGSEGV): the end of the stack is near, but it isn't an overflow.
+extern fn read_before(n: i64) -> i64;
+
+var top: u64 = 0;
+
+fn down(n: i64) -> i64 {
+    var k = n;
+    if top - (&k as *raw i64 as u64) > 250000 {
+        return unsafe { read_before(1) };
+    }
+    k += down(n + 1);
+    k
+}
+
+task deep {
+    var x = 1;
+    top = &x as *raw i64 as u64;
+    x += down(0);
+    print(x, "\n");
+}
+
+fn main() {
+    run;
+}
+
+// c: null.c
+// targets: x86 linux
+// exit: 139

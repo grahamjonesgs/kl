@@ -1402,8 +1402,8 @@ _Noreturn void kl_stack_overflow(const struct kl_loc *loc)
 #endif
 
 /* A stack that has run into its guard. On a stack of its own; the saved SP
- * is looked at too: a signal whose own frame has no room comes with no
- * address, and the first write near the end of a frame larger than the guard
+ * is looked at too: on Linux a signal whose own frame has no room comes with
+ * no address, and the first write near the end of a frame larger than the guard
  * (C code's, or at -O0 a parameter kept in the frame before klc's check) hits
  * below it. Only on the thread that runs the tasks: another's fault, or one
  * at any other address, isn't theirs. */
@@ -1426,7 +1426,7 @@ static void task_fault(int sig, siginfo_t *si, void *uc)
 #ifdef SI_KERNEL
 	int no_frame = si->si_code == SI_KERNEL;
 #else
-	int no_frame = !a;
+	int no_frame = 0; /* (macOS doesn't say it; at address 0 it is a null pointer) */
 #endif
 	if (t && pthread_equal(pthread_self(), task_thread)) {
 		uintptr_t lo = (uintptr_t)t->stack;
