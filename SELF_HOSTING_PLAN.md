@@ -27196,9 +27196,10 @@ klk/taskrules.kl, a part of contexts.kl, after races.kl's rules and with its fac
 - **On the board**: the 16 programs, plain and checked, at -O2 and -O0, with the board's own clang too.
 - **On a Mac** (macOS 27.3, Apple clang 21; arm64-macos refused tasks until then): the bootstrap's fixed point holds and its IR digests
   are the PC's; the 18 programs in 6 modes, 108 runs, 0 wrong; tasks, tasks_every and tasks_owners 100 times each, 0 different; a C
-  frame of 1.5 MB that overflows is named, and one written from its far end does no harm (Apple's clang probes C's large
-  frames, `___chkstk_darwin`). The suite's parts: task 135, overflow 24, wait 149, every 131, mock 61, ffi 169, klctest 3, guide-19
-  116, short 122 passed, 0 failed. The whole suite there: (its totals follow).
+  frame of 1.5 MB that overflows is named (Apple's clang probes C's large frames, `___chkstk_darwin`). The suite's parts: task 135, overflow 24, wait 149, every 131, mock 61, ffi 169, klctest 3, guide-19
+  116, short 122 passed, 0 failed. The whole suite there: 11,157 passed, 1 failed,
+  7 skipped. The one, "folders: how far a rename looks", wants no `.git` and no other `.kl` files in the folders above TMPDIR; it
+  passed without them.
   - A null pointer in C near the stack's end was called an overflow there: macOS doesn't say that a signal's frame had no room, so
     `task_fault` doesn't guess it from address 0 any more (tests/run/ffi_task_null).
   - tests/run/tasks_registers_kept holds more values across a wait than arm64 has d8 to d15 and x19 to x28, and compares them with
